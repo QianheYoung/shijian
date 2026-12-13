@@ -4,7 +4,7 @@
 
 Windows x64 单文件程序，不装 Python、不连任何外部服务、不上传任何数据。
 
-- 许可：**CC BY-SA 4.0**
+- 许可：**GPL-3.0**
 - 成品： [`dist/Shijian.exe`](dist/Shijian.exe)（约 16 MB，双击即用）
 - 文档：[`docs/AI_API.md`](docs/AI_API.md) · [`docs/MIGRATE.md`](docs/MIGRATE.md)
 
@@ -178,4 +178,4 @@ mcp/             MCP 配置模板与说明
 
 ## 许可
 
-[CC BY-SA 4.0](LICENSE)（署名—相同方式共享）。转载、修改、再分发请保留署名，并以相同协议分发衍生作品。
+[GPL-3.0](LICENSE)（GNU 通用公共许可证第 3 版）。修改、再分发请遵循 GPL-3.0 的源码开放要求。

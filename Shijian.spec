@@ -24,7 +24,7 @@ if python_license.exists():
 a = Analysis([str(root/"desktop_main.py")], pathex=[str(root)], datas=data,
              hiddenimports=["webview.platforms.winforms","webview.platforms.edgechromium","clr","pythonnet",
                             "psutil"],
-             excludes=["tkinter","numpy","PIL","PyQt5","PyQt6","PySide6","PySide2","cefpython3","matplotlib","pytest","IPython"])
+             excludes=["tkinter","numpy","PIL","PyQt5","PyQt6","PySide6","PySide2","cefpython3","matplotlib","pytest","IPython","ntqq.wechat4_core","ntqq.wechat4_pc","Crypto","zstandard"])
 # x64 uses only its WebView2 loader. Reducing the package here does not affect platform behavior.
 def needed(entry):
     name = entry[0].replace("\\","/").lower()

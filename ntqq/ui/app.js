@@ -116,7 +116,7 @@ function darkMode(dark){
 darkMode(matchMedia('(prefers-color-scheme: dark)').matches);
 bind('theme',()=>darkMode(!document.documentElement.classList.contains('dark')));
 bind('about',async()=>{
-  modal('关于拾笺','<p>拾笺 '+(archiveEdition?'档案查看器 1.3':'1.0')+' · Windows x64</p><p class="muted">以 CC BY-SA 4.0 授权（署名-相同方式共享）。</p><p class="muted">Python、SQLCipher、全文索引和界面资源已内置。消息索引存放于本次会话的临时目录，正常退出后清理。导出的文件由你保存。</p><p class="muted">群身份以记录中明确的发送时身份为准。接口返回的角色可在消息详情中查看。媒体记录展示文字与已有元数据。</p><details><summary>开源组件及许可证</summary><pre id="licenses"></pre></details>');
+  modal('关于拾笺','<p>拾笺 '+(archiveEdition?'档案查看器 1.3':'1.0')+' · Windows x64</p><p class="muted">以 GPL-3.0 授权（GNU 通用公共许可证第 3 版）。</p><p class="muted">Python、SQLCipher、全文索引和界面资源已内置。消息索引存放于本次会话的临时目录，正常退出后清理。导出的文件由你保存。</p><p class="muted">群身份以记录中明确的发送时身份为准。接口返回的角色可在消息详情中查看。媒体记录展示文字与已有元数据。</p><details><summary>开源组件及许可证</summary><pre id="licenses"></pre></details>');
   $('licenses').textContent=await api().licenses();
 });
 function loginText(s){

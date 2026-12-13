@@ -34,5 +34,5 @@ a.datas = [e for e in a.datas if needed(e)]
 a.binaries = [e for e in a.binaries if needed(e)]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="Shijian-Plus", console=False, upx=False, uac_admin=True,
-          icon=str(root/"ntqq/ui/app.ico"), version=str(root/"desktop_version.txt"))
+          icon=str(root/"ntqq/ui/app.ico"), version=str(root/"desktop_version_plus.txt"))
 
