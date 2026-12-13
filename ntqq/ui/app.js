@@ -26,6 +26,7 @@ const api = () => new Proxy({}, {
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const icon = name => '<svg class="ic" aria-hidden="true" focusable="false"><use href="#i-'+name+'"></use></svg>';
 const archiveEdition = document.documentElement.dataset.reader === 'archive';
+const plusEdition = document.documentElement.dataset.reader === 'plus';
 let onlineAvatars = true;
 /* 头像尺寸：0=原图，40/100/140/640（实测这些档位都可用） */
 let avatarSize = 100;
@@ -41,7 +42,8 @@ function avatar(data, qq, group, fallback) {
       ? 'https://p.qlogo.cn/gh/'+qq+'/'+qq+'/'+avatarSize+'/'
       : 'https://q1.qlogo.cn/g?b=qq&nk='+qq+'&s='+avatarSize;
   }
-  return '<span class="avatar profile-pic">'+fallback+(url ? '<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="'+esc(url)+'">' : '')+'</span>';
+  const tone = plusEdition && qq ? plusUI.tone(qq) : '';
+  return '<span class="avatar profile-pic'+tone+'">'+fallback+(url ? '<img alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="'+esc(url)+'">' : '')+'</span>';
 }
 /* 加载失败 = 该号码没有真实头像，记下来避免反复请求同一张默认图 */
 document.addEventListener('error', e => {
@@ -83,12 +85,13 @@ function toast(text){
 const bind = (id,fn) => $(id).onclick = async e => {try{await fn(e);}catch(err){error(err);}};
 bind('closeModal',close);
 function nav(page){
-  const settings=page==='settings', chat=page===true;
-  $('settings').hidden=!settings;$('home').hidden=chat||settings;$('reader').hidden=!chat;
+  const settings=page==='settings', chat=page===true, wechat=page==='wechat';
+  $('settings').hidden=!settings;$('home').hidden=chat||settings||wechat;$('reader').hidden=!chat;
+  if($('wechat'))$('wechat').hidden=!wechat;
   if(settings)refreshRuntimes(true);
   $('navSettings').classList.toggle('active',settings);
   $('navSettings').setAttribute('aria-current',settings?'page':'false');
-  $('navHome').classList.toggle('active',!chat&&!settings);$('navChat').classList.toggle('active',chat);
+  $('navHome').classList.toggle('active',!chat&&!settings&&!wechat);$('navChat').classList.toggle('active',chat);if($('navWechat'))$('navWechat').classList.toggle('active',wechat);
   /* 三种状态：已打开档案 / 正在选会话 / 什么都没有 */
   const ready=!!state.archive;
   const choosing=!ready && chooserState.items.length>0;
@@ -100,10 +103,12 @@ function nav(page){
   $('contacts').hidden=!ready || typeof rawApi().contacts!=='function';
   $('profileDb').hidden=!ready || typeof rawApi().use_profile_db!=='function';
   $('sizeLabel').hidden=!onlineAvatars;
-  $('navHome').setAttribute('aria-current',chat||settings?'false':'page');
-  $('navChat').setAttribute('aria-current',chat?'page':'false');
+  $('navHome').setAttribute('aria-current',chat||settings||wechat?'false':'page');
+  $('navChat').setAttribute('aria-current',chat?'page':'false');if($('navWechat'))$('navWechat').setAttribute('aria-current',wechat?'page':'false');
+  if(plusEdition)plusUI.navigate(wechat);
 }
 bind('navHome',()=>nav(false));bind('backHome',pickArchive);bind('resume',()=>nav(true));bind('navChat',()=>nav(true));
+if($('navWechat'))bind('navWechat',()=>{nav('wechat');if(!plusEdition || $('wxWorkspace').hidden)return wxDetect();});
 function darkMode(dark){
   document.documentElement.classList.toggle('dark',dark);
   $('theme').innerHTML=icon(dark?'sun':'moon-stars')+'<span>'+(dark?'浅色外观':'深色外观')+'</span>';
@@ -126,6 +131,7 @@ function displayDetection(data){
   $('stores').innerHTML=data.stores.length?data.stores.map((s,i)=>'<div class="entry"><div class="fileicon">'+icon('hdd-stack')+'</div><div class="meta"><strong>'+esc(s.account?'QQ '+s.account:'NTQQ 消息库')+'</strong><small>'+esc(s.path)+'</small><small>'+num(Math.round(s.size/1048576))+' MiB</small>'+loginText(s)+'</div><button class="soft openStore" data-n="'+i+'" title="打开消息库" aria-label="打开 '+esc(s.account)+' 消息库">读取 '+icon('arrow-up-right')+'</button></div>').join(''):'<div class="entry muted">未找到消息库。可选择 Tencent Files 或账号目录。</div>';
   document.querySelectorAll('.openStore').forEach(b=>b.onclick=async()=>{try{await openSource(await api().describe(data.stores[Number(b.dataset.n)].path));}catch(e){error(e);}});
   $('processes').innerHTML=data.processes.length?data.processes.map(p=>'<div class="entry"><span class="dot"></span><div class="meta"><strong>QQ 正在运行 · PID '+esc(p.pid)+'</strong><small>'+esc(p.path || '程序路径不可用')+'</small></div></div>').join(''):'<div class="entry muted">未检测到运行中的 QQ 主进程。</div>';
+  if(plusEdition)plusUI.detected(data);
 }
 async function detect(){displayDetection(await api().detect());await qqRefresh();}
 
@@ -695,7 +701,7 @@ bind('contacts',()=>{
 });
 window.addEventListener('pywebviewready',()=>{
   if(typeof LOG!=='undefined'){
-    LOG.info('界面已就绪 · ' + (archiveEdition ? '档案查看器' : 'QQ 聊天记录'));
+    LOG.info('界面已就绪 · ' + (archiveEdition ? '档案查看器' : plusEdition ? '拾笺 Plus' : 'QQ 聊天记录'));
   }
   // 全局兜底：任何未捕获的异常都进日志
   window.addEventListener('error', ev => {

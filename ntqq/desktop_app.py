@@ -563,12 +563,14 @@ class Desktop(RuntimeSettings):
             ai_doc = doc_src      # 复制失败就退回源路径
 
         # 3. 当前 exe 的真实路径（每台机器不一样，运行时取）
+        plus = desktop_ui.has_plus(UI)
         exe = Path(sys.executable) if getattr(sys, "frozen", False) else \
-            (root / "dist" / "Shijian.exe")
+            (root / "dist" / ("Shijian-Plus.exe" if plus else "Shijian.exe"))
 
         lines = [
-            "本机有一个「拾笺」(Shijian) 应用正在运行，"
-            "它能读取本机 QQ 的加密聊天记录。",
+            f"本机有一个「拾笺{' Plus' if plus else ''}」(Shijian) 应用正在运行，"
+            "它能读取本机 QQ 的加密聊天记录"
+            + ("，以及微信 4.x 的本地数据库。" if plus else "。"),
             "",
             "完整使用文档（先读它）：",
             f"  {ai_doc}",
@@ -583,6 +585,19 @@ class Desktop(RuntimeSettings):
             f"       GET /messages?q=关键词 → 搜索",
             f"       GET /job → 当前进度；GET /settings → 全部设置",
             f"       POST /settings / POST /action → 改任何设置、做任何操作",
+        ]
+        if plus:
+            lines += [
+                "",
+                "微信 4.x（需要微信已登录，并以管理员身份运行）：",
+                f"  GET  /wx/accounts → 账号 / db_storage",
+                f"  POST /wx/open {{db_dir?}} → 扫描 Config.Cipher、解密、建索引",
+                f"  GET  /wx/chats → 微信会话",
+                f"  GET  /wx/messages?conv=&q=&cursor= → 消息 / 搜索",
+                f"  POST /wx/export {{conv, fmt, out}} → 导出 jsonl/csv/txt/html",
+                f"  GET  /wx/job → 进度；POST /wx/cancel → 取消",
+            ]
+        lines += [
             "",
             "MCP（AI 客户端可直接接入，把 command 换成上面那个程序位置）：",
             f'  {{"mcpServers":{{"shijian":{{"command":"{exe}",'
@@ -590,7 +605,9 @@ class Desktop(RuntimeSettings):
             "",
             "MCP 工具：sources / open / chats / search / messages / export / "
             "qq_status / qq_groups / qq_key / pictures / job / settings / "
-            "actions / action / elevate / picture_download / cancel",
+            "actions / action / elevate / picture_download / cancel"
+            + (" / wechat_accounts / wechat_open / wechat_chats / "
+               "wechat_messages / wechat_export" if plus else ""),
             "注意：联网下载图片很慢（每张 2~15 秒），用 /job 或 shijian_job 看进度。",
         ]
         return {"text": "\n".join(lines), "url": url, "token": token,
@@ -710,6 +727,51 @@ class Desktop(RuntimeSettings):
             pass
         return None
 
+
+    # ── 微信 4.x 页面 ─────────────────────────────
+    def _wx4(self):
+        if getattr(self, "_wx4_core", None) is None:
+            from .wechat4_core import WeChat4Core
+            self._wx4_core = WeChat4Core()
+        return self._wx4_core
+
+    def wx_detect(self):
+        return self._wx4().detect()
+
+    def wx_open(self, db_dir=None):
+        return self._wx4().open(db_dir)
+
+    def wx_chats(self):
+        return self._wx4().chats()
+
+    def wx_messages(self, conv, q="", cursor=None):
+        return self._wx4().messages(conv, q, cursor)
+
+    def wx_job(self):
+        return self._wx4().job()
+
+    def wx_cancel(self):
+        return self._wx4().cancel()
+
+    def wx_export_to(self, conv, fmt="jsonl", out=""):
+        """无窗口导出（HTTP API / MCP 用）。"""
+        if not out:
+            raise ValueError("需要输出路径 out")
+        return self._wx4().export(conv, fmt, out)
+
+    def wx_export(self, conv, fmt="jsonl"):
+        if not self._window:
+            raise ValueError("需要在窗口里导出。")
+        is_txt = (fmt or "").lower() == "txt"
+        sel = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            save_filename="wechat.txt" if is_txt else "wechat.jsonl",
+            file_types=(("TXT (*.txt)", "所有文件 (*.*)") if is_txt
+                        else ("JSONL (*.jsonl)", "所有文件 (*.*)")))
+        if not sel:
+            return None
+        out = sel if isinstance(sel, str) else sel[0]
+        return self._wx4().export(conv, fmt, out)
 
     # ── 直连模式：自写加载器 + 管道 ──
     def qq_status(self):
@@ -1750,9 +1812,10 @@ def run():
             pass
         markup = interface()
         initial_uri = "data:text/html;charset=utf-8;base64," + base64.b64encode(markup.encode("utf-8")).decode("ascii")
-        title = "拾笺 · QQ 聊天记录" + ("（管理员）" if win.is_admin() else "")
+        plus = desktop_ui.has_plus(UI)
+        title = desktop_ui.window_title(plus) + ("（管理员）" if win.is_admin() else "")
         window = webview.create_window(title, html=markup, js_api=api, width=1180, height=800,
-                    min_size=(840,600), background_color="#f5f7f5", text_select=True)
+                    min_size=(840,600), background_color="#f6f8fc" if plus else "#f5f7f5", text_select=True)
         api._window = window
         # 设置里勾了「启动时开启 HTTP API」就直接起（失败不影响界面）
         try:

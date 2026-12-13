@@ -22,7 +22,7 @@ NTQQ（QQ 9.9.x）数据库离线解密与导出。
     >>> key  = keyfetch.get_key(cli, "nt_msg.db")
     >>> cipher.prepare("nt_msg.db", "nt_msg_work.db", key)
     >>> conn = cipher.open_cipher("nt_msg_work.db", key, readonly=True)
-    >>> n, _ = query.export_group(conn, <GROUP_ID>, "out/group.jsonl")
+    >>> n, _ = query.export_group(conn, 515222779, "out/group.jsonl")
 """
 
 __version__ = "0.1.0"

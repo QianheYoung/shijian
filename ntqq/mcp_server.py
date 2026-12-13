@@ -65,7 +65,7 @@ TOOLS = [
         "name": "shijian_open",
         "description": (
             "打开 QQ 消息库并建立索引。"
-            "传 conv 只索引一个会话（如 group:<GROUP_ID>，约 25 秒）；"
+            "传 conv 只索引一个会话（如 group:515222779，约 25 秒）；"
             "不传 conv 索引整库（15 万条约 60 秒，需要 QQ 关闭）。"
             "密钥可省略，程序会自动向已登录的 QQ 请求。"),
         "inputSchema": {
@@ -94,7 +94,7 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "q": dict(_S, description="关键词（2 字以上用 FTS 索引，1 字走 LIKE）"),
-                "conv": dict(_S, description="限定会话，如 group:<GROUP_ID>"),
+                "conv": dict(_S, description="限定会话，如 group:515222779"),
                 "sender": dict(_S, description="昵称片段、QQ 号或 uid"),
                 "type": dict(_S, description="消息类型，如 文本/图片/文件"),
                 "role": dict(_S, description="group/owner/admin/member"),
@@ -113,7 +113,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "conv": dict(_S, description="会话，如 group:<GROUP_ID>"),
+                "conv": dict(_S, description="会话，如 group:515222779"),
                 "limit": dict(_I, description="每页条数，默认 50，硬顶 60"),
                 "cursor": dict(_S, description="上一页返回的 next 值（原样回传）"),
                 "order": dict(_S, description="asc（最早在前）或 desc（默认）"),
@@ -134,7 +134,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "conv": dict(_S, description="会话，如 group:<GROUP_ID>"),
+                "conv": dict(_S, description="会话，如 group:515222779"),
                 "out": dict(_S, description="输出文件完整路径"),
                 "fmt": dict(_S, description="jsonl / csv / txt，默认 jsonl"),
                 "images": {"type": "boolean",
@@ -143,6 +143,60 @@ TOOLS = [
                 "dry_run": {"type": "boolean",
                             "description": ("只统计不发车：返回消息数、图片数、"
                                             "预估耗时，不写文件")},
+            },
+            "required": ["conv", "out"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "shijian_wechat_accounts",
+        "description": "列出本机微信 4.x 账号目录（xwechat_files/<账号>/db_storage）。",
+        "inputSchema": {"type": "object", "properties": {},
+                        "additionalProperties": False},
+    },
+    {
+        "name": "shijian_wechat_open",
+        "description": (
+            "读取微信 4.x：扫描 Config.Cipher 密钥、解密数据库、建立索引。"
+            "需要微信已登录并以管理员权限运行；首次约 3~10 秒。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "db_dir": dict(_S, description="可选，db_storage 路径；省略用第一个账号"),
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "shijian_wechat_chats",
+        "description": "列出已读取的微信会话（私聊/群聊），含消息数与最后时间。",
+        "inputSchema": {"type": "object", "properties": {},
+                        "additionalProperties": False},
+    },
+    {
+        "name": "shijian_wechat_messages",
+        "description": ("按微信会话翻页读取消息。用返回的 cursor 继续翻；"
+                        "conv 形如 private:wxid_xxx 或 group:123@chatroom。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "conv": dict(_S, description="会话 conv"),
+                "q": dict(_S, description="可选，正文关键词"),
+                "cursor": dict(_S, description="上一页返回的 next"),
+            },
+            "required": ["conv"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "shijian_wechat_export",
+        "description": "导出微信会话到文件（jsonl / csv / txt / html）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "conv": dict(_S, description="会话 conv"),
+                "out": dict(_S, description="输出文件完整路径"),
+                "fmt": dict(_S, description="jsonl / csv / txt / html，默认 jsonl"),
             },
             "required": ["conv", "out"],
             "additionalProperties": False,
@@ -403,6 +457,57 @@ class McpServer:
                 if r.get("slow_images"):
                     msg += "\n（图片是逐张从腾讯取的，慢的时候每张十几秒）"
                 return msg
+
+            if name == "shijian_wechat_accounts":
+                r = self.svc.wx_accounts()
+                accs = r.get("accounts", [])
+                lines = [f"找到 {len(accs)} 个微信 4.x 账号："]
+                for acc in accs:
+                    lines.append(f"· {acc.get('account')}\n  {acc.get('db_dir')}")
+                return "\n".join(lines)
+
+            if name == "shijian_wechat_open":
+                r = self.svc.wx_open(a.get("db_dir", ""))
+                return (f"已读取微信 {r.get('account')}："
+                        f"{r.get('messages', 0):,} 条消息 · "
+                        f"{r.get('chats', 0)} 个会话 · "
+                        f"{r.get('contacts', 0):,} 个联系人")
+
+            if name == "shijian_wechat_chats":
+                chats = self.svc.wx_chats().get("chats", [])
+                if not chats:
+                    return "还没有读取微信，先调用 shijian_wechat_open。"
+                lines = [f"共 {len(chats)} 个微信会话："]
+                for c in chats[:80]:
+                    lines.append(f"· {c.get('conv', ''):<28} "
+                                 f"{str(c.get('title') or '')[:24]:<26} "
+                                 f"{c.get('count') or 0:>6} 条")
+                if len(chats) > 80:
+                    lines.append(f"… 还有 {len(chats) - 80} 个会话")
+                return "\n".join(lines)
+
+            if name == "shijian_wechat_messages":
+                conv = a.get("conv", "")
+                r = self.svc.wx_messages(conv, a.get("q", ""),
+                                         a.get("cursor"))
+                items = r.get("items") or []
+                if not items:
+                    return "这个会话没有更多消息。"
+                lines = [f"{conv} · 本页 {len(items)} 条"
+                         f"（总计 {r.get('total', '?')}）"]
+                for it in items:
+                    who = it.get("nickname") or it.get("sender_uin") or "?"
+                    txt = str(it.get("text") or "").replace("\n", " ")[:150]
+                    lines.append(f"· {it.get('time_iso', '')} {who}: {txt}")
+                if r.get("next"):
+                    lines.append(f"\n下一页 cursor: {r['next']}")
+                return "\n".join(lines)
+
+            if name == "shijian_wechat_export":
+                r = self.svc.wx_export(a.get("conv", ""),
+                                       a.get("fmt", "jsonl"),
+                                       a.get("out", ""))
+                return f"已导出 {r['count']:,} 条到 {r['out']}"
 
             if name == "shijian_qq_status":
                 r = self.svc.qq_status()

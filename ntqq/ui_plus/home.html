@@ -1,0 +1,97 @@
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">
+      <span class="brandmark" data-i="leaflet"></span>
+      <strong>拾笺</strong><span class="edition">PLUS</span>
+    </div>
+    <nav aria-label="工作区">
+      <div class="nav-caption">工作区</div>
+      <button id="navHome" class="navitem active" title="数据源"><i data-i="tiles"></i><span>数据源</span></button>
+      <button id="navChat" class="navitem" title="QQ 会话"><i data-i="dialogue"></i><span>QQ 会话</span></button>
+      <button id="navWechat" class="navitem" title="微信会话"><i data-i="double-chat"></i><span>微信会话</span></button>
+    </nav>
+    <div class="railfoot">
+      <button id="navSettings" class="navitem" title="设置"><i data-i="gear"></i><span>设置</span></button>
+      <button id="theme" class="navitem" title="切换外观"><i data-i="moon-stars"></i><span>深色外观</span></button>
+      <button id="about" class="navitem" title="关于拾笺"><i data-i="info-circle"></i><span>关于拾笺</span></button>
+    </div>
+  </aside>
+  <main>
+    <section id="home" class="screen">
+      <header>
+        <h1>数据源</h1>
+        <div class="actions">
+          <button id="refresh" class="soft"><i data-i="refresh"></i>重新检测</button>
+          <button id="wxRefresh" class="soft" hidden><i data-i="refresh"></i>重新检测</button>
+        </div>
+      </header>
+      <div class="hero">
+        <div class="herocopy">
+          <h2>打开本地档案</h2>
+          <p>支持 SJDB、JSONL、NDJSON 和 SQLite 文件</p>
+          <div class="actions">
+            <button id="open" class="primary"><i data-i="folder-open"></i>打开记录文件</button>
+            <button id="resume" class="textbtn" hidden>继续阅读<i data-i="arrow-right"></i></button>
+          </div>
+        </div>
+        <!--BANNER-->
+      </div>
+      <div class="source-heading">
+        <h2>本机数据源</h2>
+      </div>
+      <div class="source-select" role="tablist" aria-label="本机应用">
+        <button id="sourceQQ" role="tab" aria-selected="true" aria-controls="qqSource">
+          <i class="platform" data-i="penguin"></i>
+          <span><strong>QQ</strong><small>NTQQ 消息库</small></span>
+          <i class="radio" data-i="tick"></i>
+        </button>
+        <button id="sourceWx" role="tab" aria-selected="false" aria-controls="wxSource" tabindex="-1">
+          <i class="platform" data-i="wechat"></i>
+          <span><strong>微信</strong><small>微信 4.x 消息库</small></span>
+          <i class="radio" data-i="tick"></i>
+        </button>
+      </div>
+      <section id="qqSource" class="panel source-panel" role="tabpanel" aria-labelledby="sourceQQ">
+        <div class="panelhead">
+          <div class="sectiontitle"><h2>QQ 账号</h2><span class="count" id="storeCount" hidden></span></div>
+          <button id="folder" class="textbtn"><i data-i="folder-open"></i>选择目录</button>
+        </div>
+        <div id="stores" class="entries" aria-live="polite"><div class="entry muted">正在检测本机账号…</div></div>
+        <div class="instance-strip">
+          <span class="instance-state"><b id="processDot"></b><span id="processLabel">正在检测 QQ…</span></span>
+          <div class="actions">
+            <button id="launch" class="textbtn"><i data-i="play-circle"></i>启动 QQ</button>
+            <button id="detailsBtn" class="textbtn" aria-controls="qqDetails" aria-expanded="false">连接详情<i data-i="chevron-down"></i></button>
+          </div>
+        </div>
+        <div id="qqDetails" hidden>
+          <div class="instance-info">
+            <h3>QQ 实例</h3>
+            <div id="processes" class="entries"></div>
+          </div>
+          <div id="qqCard">
+            <h3>直连 QQ</h3>
+            <p id="qqText">正在检测…</p>
+            <div id="depBar" class="depbar" hidden><div class="depbar-fill" id="depBarFill"></div></div>
+            <p id="depText" class="depnote" hidden></p>
+            <div class="modalbuttons">
+              <button id="qqStart" class="soft" hidden>连接 QQ</button>
+              <button id="depInstall" class="soft" hidden>下载 Node</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="wxSource" role="tabpanel" aria-labelledby="sourceWx" hidden>
+        <div id="wxCard" class="panel source-panel">
+          <div class="panelhead">
+            <div class="sectiontitle"><h2>微信账号</h2><span class="count" id="wxCount" hidden></span></div>
+            <span class="muted">Windows 微信 4.x</span>
+          </div>
+          <div id="wxAccounts" class="entries" role="group" aria-label="选择微信账号"></div>
+          <div class="instance-strip">
+            <span id="wxHint" class="muted" role="status"></span>
+            <button id="wxOpen" class="primary" disabled>读取微信<i data-i="arrow-right"></i></button>
+          </div>
+        </div>
+      </section>
+    </section>

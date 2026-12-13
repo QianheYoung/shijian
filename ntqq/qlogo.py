@@ -166,7 +166,7 @@ if __name__ == "__main__":
 
     print("能力：", describe()["note"])
     print()
-    targets = [("group", "<GROUP_ID>"), ("group", "999999991"),
+    targets = [("group", "515222779"), ("group", "999999991"),
                ("private", "<QQ>"), ("private", "999999991")]
     for kind, ident in targets:
         state = check(kind, ident)

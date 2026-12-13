@@ -47,6 +47,11 @@ MCP = Model Context Protocol，Claude Desktop / Cursor / Continue 等原生支�
 | `shijian_qq_status` | 直连状态 |
 | `shijian_qq_groups` | 实时群列表（含人数） |
 | `shijian_qq_key` | 取数据库密钥 |
+| `shijian_wechat_accounts` | 列出微信 4.x 账号 / db_storage |
+| `shijian_wechat_open` | 扫描 Config.Cipher、解密并索引（需管理员） |
+| `shijian_wechat_chats` | 微信会话列表 |
+| `shijian_wechat_messages` | 微信会话翻页 / 搜索 |
+| `shijian_wechat_export` | 微信导出 jsonl / csv / txt / html |
 | `shijian_pictures` | 图片设置读写 |
 
 ### 典型对话
@@ -124,6 +129,13 @@ python -m ntqq.api 8737
 | POST | `/qq/attach` | — |
 | GET | `/qq/key` | `?path=` |
 | GET | `/qq/groups` | — |
+| GET | `/wx/accounts` | — |
+| POST | `/wx/open` | `{db_dir?}` |
+| GET | `/wx/chats` | — |
+| GET | `/wx/messages` | `?conv=&q=&cursor=` |
+| POST | `/wx/export` | `{conv, out, fmt?}` |
+| GET | `/wx/job` | — |
+| POST | `/wx/cancel` | — |
 | GET | `/pictures/prefs` | — |
 | POST | `/pictures/prefs` | `{online?, export_images?, ...}` |
 

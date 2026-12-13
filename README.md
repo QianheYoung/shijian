@@ -19,6 +19,7 @@ Windows x64 单文件程序，不装 Python、不连任何外部服务、不上�
 | 按会话导出 | JSONL / CSV / TXT / HTML / SJDB，可选打包图片 |
 | 图片 | 优先读本机缓存；未缓存的按需联网取（很慢，见文档） |
 | 私聊列表 | 会话选择器同时列出群聊与私聊（按 QQ 号、本机昵称） |
+| 微信 4.x | 读取本机微信 4.2.1：Config.Cipher 运行时扫描、解密、会话/搜索/导出（需管理员） |
 | 群资料 | 群名、人数、成员、身份（群主/管理员/成员） |
 | 协议调用 | 105 个 OIDB 协议，发消息 / 禁言 / 踢人 / 改名片 |
 | HTTP API | 只监听 `127.0.0.1`，随机 token，`GET /job` 看进度 |
@@ -26,6 +27,16 @@ Windows x64 单文件程序，不装 Python、不连任何外部服务、不上�
 
 ---
 
+
+## 微信 4.x
+
+单独的 `dist/Shijian-Plus.exe` 同时支持 QQ 与微信：
+
+- 微信 4.2.1 的密钥通过只读扫描进程里的 `com.Tencent.WCDB.Config.Cipher` 对象获得，不注入、不重启微信
+- 解密 SQLCipher 4（AES-256-CBC / HMAC-SHA512 / 256000 次 KDF）
+- 消息内容按 `Name2Id` + `Msg_<md5>` 解析，zstd 解压
+- 需要管理员权限（读取微信进程内存）
+- 微信同样开放 HTTP API 与 MCP：`/wx/*`、`shijian_wechat_*`
 
 ## 为什么不走协议端
 

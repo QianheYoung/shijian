@@ -1,0 +1,79 @@
+<svg class="cover-art" viewBox="0 0 540 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="back-cover" x1=".1" y1="0" x2=".85" y2="1">
+      <stop stop-color="#93c7ff"/><stop offset=".48" stop-color="#5889f6"/><stop offset="1" stop-color="#2e5bd7"/>
+    </linearGradient>
+    <linearGradient id="front-cover" x1=".05" y1="0" x2=".52" y2="1">
+      <stop stop-color="#98c8ff"/><stop offset=".42" stop-color="#6c9aff"/><stop offset="1" stop-color="#4676ef"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".1" y2="1">
+      <stop stop-color="#f0fcff"/><stop offset="1" stop-color="#729dff"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".35" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#dce9ff"/>
+    </linearGradient>
+    <linearGradient id="air" x1=".15" y1="0" x2=".8" y2=".9">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#ecf6ff"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0" y1=".2" x2=".8" y2="1">
+      <stop stop-color="#92f4dc"/><stop offset="1" stop-color="#32c6a3"/>
+    </linearGradient>
+    <linearGradient id="postcard" x1=".2" y1="0" x2=".3" y2="1">
+      <stop stop-color="#74b8ff"/><stop offset="1" stop-color="#c6efff"/>
+    </linearGradient>
+    <filter id="folder-shadow" x="-55%" y="-50%" width="220%" height="230%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#2551b9" flood-opacity=".21"/>
+    </filter>
+    <filter id="note-shadow" x="-55%" y="-55%" width="220%" height="230%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-1" dy="5" stdDeviation="5.5" flood-color="#2c56b2" flood-opacity=".19"/>
+    </filter>
+    <path id="spark" d="M0-11C1-3 3-1 10 0 3 1 1 3 0 11-1 3-3 1-10 0-3-1-1-3 0-11Z"/>
+  </defs>
+  <g class="atmosphere">
+    <path d="M49 237C125 212 148 179 184 138 264 47 371 75 478 16Q513-2 564-6V236Z" fill="#fff" opacity=".29"/>
+    <path d="M111 236C238 209 250 144 363 134S494 109 566 43V236Z" fill="#a2c8ff" opacity=".27"/>
+    <path d="M95 216C235 193 199 110 378 90Q504 76 558 5M44 247C231 208 229 161 398 148Q510 139 558 74" stroke="#fff" stroke-width="1.5" opacity=".83"/>
+    <path d="M1 157c39 15 101 4 105-24 4-23-32-17-19 2 17 23 54-1 68-51" stroke="#789ff0" stroke-width="1.65" stroke-dasharray="4 6" stroke-linecap="round"/>
+    <g transform="translate(127 43) rotate(-9 31 24)">
+      <path fill="#fff" d="M0 14L63 0 33 43l-8-15Z"/>
+      <path fill="#a5c3fe" d="M22 25L63 0 30 31l-12 7Z"/>
+      <path fill="#799cf7" d="m18 38 8-10 4 3Z"/>
+    </g>
+    <use href="#spark" transform="translate(214 45) scale(.74)" fill="#fff"/>
+    <use href="#spark" transform="translate(470 140) scale(1.2)" fill="#fff"/>
+    <use href="#spark" transform="translate(191 179) scale(1.06)" fill="#ffbf58"/>
+    <use href="#spark" transform="translate(398 23) scale(.74)" fill="#ffc859"/>
+    <circle cx="488" cy="111" r="3.3" fill="white"/>
+    <circle cx="147" cy="151" r="3.4" fill="#9ec0fa"/>
+    <circle cx="223" cy="26" r="2.5" fill="#fff"/>
+    <circle cx="455" cy="168" r="3.4" fill="#8ab3fa"/>
+  </g>
+  <g transform="rotate(-6 333 117)" filter="url(#folder-shadow)">
+    <path d="M227 81Q226 67 240 67H291L308 79H409Q424 79 424 93L419 173Q418 187 404 187H248Q235 187 234 173Z" fill="url(#back-cover)" stroke="url(#edge)" stroke-width="1.6"/>
+    <g transform="rotate(-6 314 103)" filter="url(#note-shadow)">
+      <rect x="260" y="33" width="116" height="139" rx="10" fill="url(#paper)" stroke="#fff" stroke-width="2"/>
+      <rect x="274" y="49" width="40" height="8" rx="4" fill="#7ea6fb"/>
+      <path d="M277 73h75m-75 13h65m-65 13h71m-71 13h58" stroke="#d1e1fe" stroke-width="5" stroke-linecap="round"/>
+      <path d="M340 32h15v28l-7.5-5.5L340 60Z" fill="#ffbf55"/>
+    </g>
+    <g transform="rotate(18 380 95)" filter="url(#note-shadow)">
+      <rect x="332" y="52" width="91" height="94" rx="9" fill="url(#air)" stroke="white" stroke-width="2"/>
+      <rect x="340" y="60" width="75" height="65" rx="5" fill="url(#postcard)"/>
+      <circle cx="395" cy="75" r="7" fill="#fff5be"/>
+      <path d="m340 100 20-20q4-4 9 0l32 30v13h-61Z" fill="#fff" opacity=".85"/>
+      <path d="m340 110 14-12q4-3 8 0l13 11 18-18q5-5 9 0l13 12v20h-75Z" fill="#81affa"/>
+    </g>
+    <path d="M234 172 228 109Q227 97 240 97H301Q308 97 313 103L321 111H420Q433 111 431 124L424 174Q423 189 407 189H250Q236 189 234 172Z" fill="#3a67dd"/>
+    <path d="M232 169 224 106Q223 94 237 94H298Q305 94 310 100L319 108H418Q433 108 431 121L422 172Q420 185 406 185H248Q234 185 232 169Z" fill="url(#front-cover)" stroke="url(#edge)" stroke-width="1.8"/>
+    <path d="M237 102h59Q302 102 306 107" stroke="#deefff" stroke-width="2.4" stroke-linecap="round" opacity=".6"/>
+    <use href="#i-leaflet" x="305" y="123" width="43" height="43" color="white" opacity=".93"/>
+  </g>
+  <g filter="url(#note-shadow)" transform="rotate(-11 216 118)">
+    <path d="M177 104c0-10 6-16 17-16h44c11 0 17 6 17 16v21c0 10-6 16-17 16h-20l-15 10c-3 2-5 1-5-3v-7h-4c-11 0-17-6-17-16Z" fill="url(#air)" stroke="white" stroke-width="2"/>
+    <g fill="#6999fe"><circle cx="198" cy="115" r="4.6"/><circle cx="216" cy="115" r="4.6"/><circle cx="234" cy="115" r="4.6"/></g>
+  </g>
+  <g filter="url(#note-shadow)" transform="rotate(11 440 70)">
+    <path d="M440 43c18 0 32 11 32 25 0 8-4 14-10 19l2 10q.4 3-3 2l-12-6q-4 1-9 1c-18 0-32-11-32-26s14-25 32-25Z" fill="url(#mint)" stroke="#d5fff1" stroke-width="1.6"/>
+    <path d="M427 65h26m-26 9h16" stroke="white" stroke-width="4.6" stroke-linecap="round"/>
+  </g>
+</svg>

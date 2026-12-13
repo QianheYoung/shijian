@@ -139,6 +139,12 @@ class ApiService:
                 "POST /qq/attach",
                 "GET  /qq/key",
                 "GET  /qq/groups",
+                "GET  /wx/accounts                微信 4.x 账号/数据库",
+                "POST /wx/open      {db_dir?}     扫描密钥并建索引（需管理员）",
+                "GET  /wx/chats                   微信会话",
+                "GET  /wx/messages  ?conv=&q=&cursor=",
+                "POST /wx/export    {conv, fmt, out}",
+                "GET  /wx/job                     微信任务进度",
                 "GET  /job                       当前进度 {pct, cur, total, text}",
                 "GET  /settings                  全部设置（图片/接口/外观/运行）",
                 "POST /settings     {组: {键: 值}}  改任意设置",
@@ -159,6 +165,33 @@ class ApiService:
         return {"stores": [{k: v for k, v in s.items() if k != "avatar_data"}
                            for s in data.get("stores", [])],
                 "processes": data.get("processes", [])}
+
+    # ── 微信 4.x ────────────────────────────────────
+    def wx_accounts(self) -> dict:
+        return self._d().wx_detect()
+
+    def wx_open(self, db_dir: str = "") -> dict:
+        return self._d().wx_open(db_dir or None)
+
+    def wx_chats(self) -> dict:
+        return {"chats": self._d().wx_chats()}
+
+    def wx_messages(self, conv: str, q: str = "", cursor=None) -> dict:
+        if not conv:
+            raise ValueError(
+                "需要 conv，例如 private:wxid_xxx 或 group:123@chatroom")
+        return self._d().wx_messages(str(conv), str(q or ""), cursor)
+
+    def wx_export(self, conv: str, fmt: str = "jsonl",
+                  out: str = "") -> dict:
+        return self._d().wx_export_to(str(conv), str(fmt or "jsonl"),
+                                      str(out or ""))
+
+    def wx_job(self) -> dict:
+        return self._d().wx_job()
+
+    def wx_cancel(self) -> dict:
+        return self._d().wx_cancel()
 
     def open(self, path: str, key: str = "", conv: str = "") -> dict:
         """
@@ -560,6 +593,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._ok(self._api.qq_key(q.get("path", "")))
             if path == "/qq/groups":
                 return self._ok(self._api.qq_groups())
+            if path == "/wx/accounts":
+                return self._ok(self._api.wx_accounts())
+            if path == "/wx/chats":
+                return self._ok(self._api.wx_chats())
+            if path == "/wx/messages":
+                return self._ok(self._api.wx_messages(
+                    q.get("conv", ""), q.get("q", ""), q.get("cursor")))
+            if path == "/wx/job":
+                return self._ok(self._api.wx_job())
             if path == "/pictures/prefs":
                 return self._ok(self._api.pictures_prefs())
             if path == "/job":
@@ -595,6 +637,14 @@ class Handler(BaseHTTPRequestHandler):
                     bool(body.get("dry_run"))))
             if path == "/qq/attach":
                 return self._ok(self._api.qq_attach())
+            if path == "/wx/open":
+                return self._ok(self._api.wx_open(body.get("db_dir", "")))
+            if path == "/wx/export":
+                return self._ok(self._api.wx_export(
+                    body.get("conv", ""), body.get("fmt", "jsonl"),
+                    body.get("out", "")))
+            if path == "/wx/cancel":
+                return self._ok(self._api.wx_cancel())
             if path == "/pictures/prefs":
                 return self._ok(self._api.set_pictures_prefs(body))
             if path == "/settings":
