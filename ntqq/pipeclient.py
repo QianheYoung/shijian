@@ -15,7 +15,7 @@ CreateFileW 一直报 err=231。真正原因是两个 bug：
 改用 `CreateFileW(..., FILE_FLAG_OVERLAPPED)` + `OVERLAPPED` 读写后，
 Python 能直接连上，**不需要 node.exe（81 MB）**。
 
-这意味着 Shijian.exe 可以真正做到单文件分发，不依赖：
+这意味着拾笺可以单文件分发，不依赖：
   · node.exe
     · 它的 WebUI 登录
 

@@ -1,13 +1,13 @@
 #requires -Version 5.1
 <#
   拾笺（Shijian）一键安装
-  下载成品到 %LOCALAPPDATA%\Shijian\Shijian.exe，并打印 MCP 配置。
+  下载成品到 %LOCALAPPDATA%\Shijian\Shijian-Plus.exe，并打印 MCP 配置。
   用法：irm https://raw.githubusercontent.com/shiroko20061214/shijian/main/install.ps1 | iex
 #>
 $ErrorActionPreference = 'Stop'
 
 $repo = 'shiroko20061214/shijian'
-$name = 'Shijian.exe'
+$name = 'Shijian-Plus.exe'
 $destDir = Join-Path $env:LOCALAPPDATA 'Shijian'
 $dest = Join-Path $destDir $name
 $url = "https://raw.githubusercontent.com/$repo/main/dist/$name"
@@ -48,5 +48,6 @@ $cfg = @"
 Write-Host ""
 Write-Host "MCP 配置（粘到你的 AI 客户端）：" -ForegroundColor Yellow
 Write-Host $cfg
+Write-Host "通过 stdio 启动拾笺时，AI 客户端需以管理员身份运行。"
 Write-Host "本机 API：设置 → AI 接口，或  `"$dest`" --api 8737"
 Write-Host "完整说明：https://github.com/$repo/blob/main/mcp/README.md"

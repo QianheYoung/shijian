@@ -64,7 +64,7 @@ def main():
             # 优先直连模式（注入 + OIDB，约 0.1 秒），退回 Frida 内存扫描
             idx = sys.argv.index("--grab-key")
             if idx + 1 >= len(sys.argv):
-                print("用法: Shijian.exe --grab-key <nt_msg.db> [--frida]", flush=True)
+                print("缺少数据库路径参数。", flush=True)
                 return 2
             db = sys.argv[idx + 1]
 
@@ -116,7 +116,7 @@ def main():
             # 后台补索引专用子进程：被取消时直接 terminate，不影响主进程
             idx = sys.argv.index("--fts")
             if idx + 1 >= len(sys.argv):
-                print("用法: Shijian.exe --fts <索引文件>", flush=True)
+                print("用法: Shijian-Plus.exe --fts <索引文件>", flush=True)
                 return 2
             from ntqq import desktop_store as store
             store.build_fts(sys.argv[idx + 1])

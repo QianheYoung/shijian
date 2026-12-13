@@ -12,7 +12,7 @@ MCP 是 AI 客户端（Claude Desktop / Cursor / Continue 等）调用外部工�
     {
       "mcpServers": {
         "shijian": {
-          "command": "F:\\路径\\Shijian.exe",
+          "command": "F:\\路径\\Shijian-Plus.exe",
           "args": ["--mcp"]
         }
       }

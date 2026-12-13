@@ -4,21 +4,18 @@
 
 ## 下载与使用
 
-适用于 Windows 10 / 11 x64。下载后双击运行，无需另装 Python。
+**[下载拾笺 · Shijian-Plus.exe](https://github.com/shiroko20061214/shijian/releases/latest/download/Shijian-Plus.exe)** · Windows 10 / 11 x64
 
-| 版本 | 数据源 |
-| --- | --- |
-| [拾笺](https://github.com/shiroko20061214/shijian/releases/latest/download/Shijian.exe) | QQ（NTQQ） |
-| [拾笺 Plus](https://github.com/shiroko20061214/shijian/releases/latest/download/Shijian-Plus.exe) | QQ（NTQQ）与微信 4.x（已验证 4.2.1），启动需管理员权限 |
+QQ 和微信共用一个程序。下载后双击运行，启动需管理员权限，无需另装 Python。
 
 在「数据源」里选择本机账号，或打开已有的聊天档案。读取本机账号前，请先登录对应客户端。其他版本与 SHA-256 校验文件见[发布页](https://github.com/shiroko20061214/shijian/releases)。
 
 ## 主要功能
 
-- **浏览会话**：分开查看群聊和私聊，查看发送者、发送时间与消息详情。Plus 版可在同一个界面切换 QQ 和微信。
-- **搜索消息**：按关键词搜索正文。QQ 支持按发送者、日期和消息类型筛选。
-- **导出与回看**：将会话保存为 TXT、CSV、JSONL 或 HTML。QQ 还支持 SJDB 档案，可重新打开并检索。
-- **接入 AI**：兼容 MCP 的客户端可以查询会话、检索消息和导出记录。脚本可通过本机 HTTP API 调用。
+- **QQ（NTQQ）**：浏览群聊与私聊，按关键词、发送者、日期或消息类型查找记录，查看消息详情。
+- **微信 4.x**（已验证 4.2.1）：从「微信会话」选择本机账号，浏览群聊和私聊，搜索消息正文并导出会话。
+- **导出与回看**：支持 TXT、CSV、JSONL 和 HTML。QQ 还支持 SJDB 档案，可重新打开并检索。
+- **接入 AI**：通过 MCP 或本机 HTTP API 查询 QQ 和微信会话、检索消息和导出记录。
 
 ## 文档与许可
 

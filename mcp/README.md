@@ -1,6 +1,6 @@
 # 拾笺 MCP 接入说明（给 AI / 脚本看）
 
-本仓库的 `Shijian.exe` 自带一个 **stdio MCP 服务器**（JSON-RPC 2.0，协议版本 `2024-11-05`）。
+本仓库的 `Shijian-Plus.exe` 自带一个 **stdio MCP 服务器**（JSON-RPC 2.0，协议版本 `2024-11-05`），可读取、搜索和导出 QQ 与微信聊天档案。
 不需要 Node、不需要联网、不需要单独安装 MCP 运行时。
 
 ## 1. 安装
@@ -9,24 +9,24 @@
 irm https://raw.githubusercontent.com/shiroko20061214/shijian/main/install.ps1 | iex
 ```
 
-或直接把 [`dist/Shijian.exe`](../dist/Shijian.exe) 放到任意目录。
+或直接把 [`dist/Shijian-Plus.exe`](../dist/Shijian-Plus.exe) 放到任意目录。
 
 ## 2. 配置
 
-任意支持 stdio MCP 的客户端（Claude Desktop / Cursor / Cline / Continue / 自写脚本）：
+使用支持 stdio MCP 的客户端，将 `command` 改为 EXE 的实际路径。通过 stdio 启动拾笺时，AI 客户端需以管理员身份运行。
 
 ```json
 {
   "mcpServers": {
     "shijian": {
-      "command": "C:\\Users\\<你>\\AppData\\Local\\Shijian\\Shijian.exe",
+      "command": "C:\\Users\\<你>\\AppData\\Local\\Shijian\\Shijian-Plus.exe",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-机器可读清单：[`server.json`](server.json)。
+机器可读清单见 [`server.json`](server.json)。微信工具与参数见 [AI 接口文档](../docs/AI_API.md)。
 
 ## 3. 最小调用链
 

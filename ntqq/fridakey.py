@@ -56,7 +56,7 @@ def _script_path() -> str:
     定位 harvest5.js。
 
     源码运行：<项目根>/tools/harvest5.js
-    打包运行：<_MEIPASS>/tools/harvest5.js（由 Shijian.spec 的 datas 带入）
+    打包运行：<_MEIPASS>/tools/harvest5.js（仅在打包配置包含该文件时可用）
     """
     global SCRIPT
     if SCRIPT and os.path.exists(SCRIPT):
@@ -76,7 +76,7 @@ def _script_path() -> str:
             return c
     raise FileNotFoundError(
         "找不到 harvest5.js。源码运行请确认 tools/harvest5.js 存在；"
-        "打包运行请检查 Shijian.spec 的 datas 是否包含它。")
+        "此辅助脚本未随当前发行包提供。")
 
 
 # ══════════════════════════════════════════════════════

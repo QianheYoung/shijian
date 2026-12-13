@@ -17,14 +17,14 @@ MCP = Model Context Protocol，Claude Desktop / Cursor / Continue 等原生支�
 {
   "mcpServers": {
     "shijian": {
-      "command": "C:\\Users\\<你>\\AppData\\Local\\Shijian\\Shijian.exe",
+      "command": "C:\\Users\\<你>\\AppData\\Local\\Shijian\\Shijian-Plus.exe",
       "args": ["--mcp"]
     }
   }
 }
 ```
 
-把 `command` 换成你机器上的实际路径。
+把 `command` 换成你机器上的实际路径。通过 stdio 启动拾笺时，AI 客户端需以管理员身份运行。
 
 常见位置：
 
@@ -84,7 +84,7 @@ AI：→ shijian_messages {conv: "group:<GROUP_ID>", limit: 10}
 **方式 B**：命令行
 
 ```powershell
-dist\Shijian.exe --api 8737
+.\dist\Shijian-Plus.exe --api 8737
 ```
 
 **方式 C**：Python 直接跑

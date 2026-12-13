@@ -23,10 +23,10 @@ try {
     & $Python -m py_compile (Get-ChildItem "ntqq\*.py" | ForEach-Object { $_.FullName })
     if ($LASTEXITCODE -ne 0) { throw "Python 语法检查失败。" }
 
-    & $Python -m PyInstaller --noconfirm --clean --distpath $OutputDir --workpath $WorkDir Shijian.spec
+    & $Python -m PyInstaller --noconfirm --clean --distpath $OutputDir --workpath $WorkDir Shijian-Plus.spec
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed ($LASTEXITCODE)" }
 
-    $exe = Join-Path $OutputDir "Shijian.exe"
+    $exe = Join-Path $OutputDir "Shijian-Plus.exe"
     $result = Start-Process -FilePath $exe -ArgumentList "--self-test" -WindowStyle Hidden -Wait -PassThru
     if ($result.ExitCode -ne 0) { throw "Packaged self-test failed ($($result.ExitCode))" }
     Get-Item -LiteralPath $exe | Select-Object FullName, Length

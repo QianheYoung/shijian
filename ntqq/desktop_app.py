@@ -565,7 +565,7 @@ class Desktop(RuntimeSettings):
         # 3. 当前 exe 的真实路径（每台机器不一样，运行时取）
         plus = desktop_ui.has_plus(UI)
         exe = Path(sys.executable) if getattr(sys, "frozen", False) else \
-            (root / "dist" / ("Shijian-Plus.exe" if plus else "Shijian.exe"))
+            (root / "dist" / "Shijian-Plus.exe")
 
         lines = [
             f"本机有一个「拾笺{' Plus' if plus else ''}」(Shijian) 应用正在运行，"
