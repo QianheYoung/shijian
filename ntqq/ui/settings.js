@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 function historyChooser(data,reason=''){
   const chats=(data.chats||[]).map(c=>{
@@ -242,7 +242,7 @@ if($('apiMcp'))$('apiMcp').onclick=()=>{
     '<p class="muted">把下面这段加到 AI 客户端的 MCP 配置里（Claude Desktop / Cursor / Continue 等），'
     +'command 换成 Shijian-Plus.exe 的完整路径。通过 stdio 启动拾笺时，AI 客户端需以管理员身份运行。</p>'
     +'<pre style="max-height:280px;overflow:auto">'+esc(cfg)+'</pre>'
-    +'<p class="muted">提供的工具：sources / open / chats / search / messages / export / qq_status / qq_groups / qq_key / pictures</p>'
+    +'<p class="muted">提供的工具：sources / open / chats / search / messages / export / qq_status / qq_groups / qq_key / pictures / wechat_accounts / wechat_open / wechat_chats / wechat_messages / wechat_export</p>'
     +'<div class="modalbuttons"><button class="primary" id="mcpOk">知道了</button></div>');
   bind('mcpOk',close);
 };
