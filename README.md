@@ -1,181 +1,27 @@
 # 拾笺 · Shijian
 
-把本机 QQ（NTQQ）的加密聊天记录读出来，离线检索、按会话导出，并开放 **HTTP API** 与 **MCP** 给 AI 用。
+在 Windows 上浏览、搜索和导出 QQ 与微信聊天记录。支持 MCP 和 HTTP API，让 AI 客户端也能读取、检索聊天档案。
 
-Windows x64 单文件程序，不装 Python、不连任何外部服务、不上传任何数据。
+## 下载与使用
 
-- 许可：**GPL-3.0**
-- 成品： [`dist/Shijian.exe`](dist/Shijian.exe)（约 16 MB，双击即用）
-- 文档：[`docs/AI_API.md`](docs/AI_API.md) · [`docs/MIGRATE.md`](docs/MIGRATE.md)
+适用于 Windows 10 / 11 x64。下载后双击运行，无需另装 Python。
 
----
+| 版本 | 数据源 |
+| --- | --- |
+| [拾笺](https://github.com/shiroko20061214/shijian/releases/latest/download/Shijian.exe) | QQ（NTQQ） |
+| [拾笺 Plus](https://github.com/shiroko20061214/shijian/releases/latest/download/Shijian-Plus.exe) | QQ（NTQQ）与微信 4.x（已验证 4.2.1），启动需管理员权限 |
 
-## 能做什么
+在「数据源」里选择本机账号，或打开已有的聊天档案。读取本机账号前，请先登录对应客户端。其他版本与 SHA-256 校验文件见[发布页](https://github.com/shiroko20061214/shijian/releases)。
 
-| 能力 | 说明 |
-|---|---|
-| 读本机消息库 | 直连已登录的 QQ 进程取数据库密钥（约 0.1 秒），解密 `nt_msg.db` |
-| 全文检索 | 本地 fts5 trigram 索引，十几万条里搜中文 10 ms 级 |
-| 按会话导出 | JSONL / CSV / TXT / HTML / SJDB，可选打包图片 |
-| 图片 | 优先读本机缓存；未缓存的按需联网取（很慢，见文档） |
-| 私聊列表 | 会话选择器同时列出群聊与私聊（按 QQ 号、本机昵称） |
-| 微信 4.x | 读取本机微信 4.2.1：Config.Cipher 运行时扫描、解密、会话/搜索/导出（需管理员） |
-| 群资料 | 群名、人数、成员、身份（群主/管理员/成员） |
-| 协议调用 | 105 个 OIDB 协议，发消息 / 禁言 / 踢人 / 改名片 |
-| HTTP API | 只监听 `127.0.0.1`，随机 token，`GET /job` 看进度 |
-| MCP | stdio JSON-RPC，AI 客户端一行配置接入 |
+## 主要功能
 
----
+- **浏览会话**：分开查看群聊和私聊，查看发送者、发送时间与消息详情。Plus 版可在同一个界面切换 QQ 和微信。
+- **搜索消息**：按关键词搜索正文。QQ 支持按发送者、日期和消息类型筛选。
+- **导出与回看**：将会话保存为 TXT、CSV、JSONL 或 HTML。QQ 还支持 SJDB 档案，可重新打开并检索。
+- **接入 AI**：兼容 MCP 的客户端可以查询会话、检索消息和导出记录。脚本可通过本机 HTTP API 调用。
 
+## 文档与许可
 
-## 微信 4.x
-
-单独的 `dist/Shijian-Plus.exe` 同时支持 QQ 与微信：
-
-- 微信 4.2.1 的密钥通过只读扫描进程里的 `com.Tencent.WCDB.Config.Cipher` 对象获得，不注入、不重启微信
-- 解密 SQLCipher 4（AES-256-CBC / HMAC-SHA512 / 256000 次 KDF）
-- 消息内容按 `Name2Id` + `Msg_<md5>` 解析，zstd 解压
-- 需要管理员权限（读取微信进程内存）
-- 微信同样开放 HTTP API 与 MCP：`/wx/*`、`shijian_wechat_*`
-
-## 为什么不走协议端
-
-市面上另一类做法是：把 QQ 账号登录进一个第三方客户端（NapCat / OneBot 一类），再从协议层导记录。
-
-能做，但代价是这个账号：
-
-- **多一台登录设备**：异地登录、风控、封号面都由协议端承担
-- **依赖上游活着**：协议端要持续适配 QQ 版本，上游一停，用户就被冻在某个 QQ 版本上
-- **要常驻一个无界面 QQ**：机器上始终跑着第二个客户端
-
-拾笺走另一条路：只在本机 QQ 进程里取一次数据库密钥，之后全部离线读本地库。
-
-- 不新增登录设备，不改变账号的登录状态
-- 不依赖任何协议端上游
-- 关掉 QQ 也能读（有库即可）
-
-代价是只覆盖 Windows，且 QQ 大版本升级后需要跟着适配密钥与库结构。
-这条边界写在这里，方便你按自己的场景选。
-
----
-
-## 快速开始
-
-### 方式一：直接跑成品
-
-1. 下载 [`dist/Shijian.exe`](dist/Shijian.exe)
-2. 启动并登录 QQ（NTQQ）
-3. 双击 exe → 「数据源」里选自己的账号 → 读取
-
-不需要管理员权限，不需要安装运行时。
-
-### 方式二：一行安装（PowerShell）
-
-```powershell
-irm https://raw.githubusercontent.com/shiroko20061214/shijian/main/install.ps1 | iex
-```
-
-装到 `%LOCALAPPDATA%\Shijian\Shijian.exe`，并打印可直接粘贴的 MCP 配置。
-
----
-
-
-## 给 AI：MCP 接入
-
-程序自带 MCP 服务器（stdio），不需要联网、不需要额外服务：
-
-```json
-{
-  "mcpServers": {
-    "shijian": {
-      "command": "C:\\Users\\<你>\\AppData\\Local\\Shijian\\Shijian.exe",
-      "args": ["--mcp"]
-    }
-  }
-}
-```
-
-模板见 [`mcp/mcp.json`](mcp/mcp.json)，机器可读的说明见 [`mcp/README.md`](mcp/README.md)。
-
-**工具**（共 17 个）：
-
-```
-shijian_sources        列出本机消息库
-shijian_open           打开库/会话（path, key?, conv?）
-shijian_chats          会话列表
-shijian_search         关键词搜索
-shijian_messages       翻页读取（images=none|meta|inline）
-shijian_export         导出（images 默认 false，可 dry_run）
-shijian_job            当前进度（pct / cur / total）
-shijian_cancel         立刻停止当前操作
-shijian_settings       读/改全部设置
-shijian_actions        可执行动作清单
-shijian_action         执行任意界面动作
-shijian_elevate        以管理员身份重启
-shijian_picture_download  联网取图（很慢，看 job）
-shijian_qq_status      连接状态
-shijian_qq_groups      实时群列表
-shijian_qq_key         取数据库密钥
-shijian_pictures       图片设置
-```
-
-典型流程：
-
-```
-shijian_open   {"path": "…\\nt_msg.db", "conv": "group:123456"}
-shijian_search {"q": "关键词"}
-shijian_export {"conv": "group:123456", "out": "D:\\x.jsonl", "dry_run": true}
-shijian_export {"conv": "group:123456", "out": "D:\\x.jsonl"}
-```
-
----
-
-## 给脚本：HTTP API
-
-界面上「设置 → AI 接口」开启，或 `Shijian.exe --api 8737`。
-token 在 `%LOCALAPPDATA%\Shijian\api.json`。
-
-```powershell
-$t = (Get-Content "$env:LOCALAPPDATA\Shijian\api.json" -Raw | ConvertFrom-Json).token
-curl "http://127.0.0.1:8737/health" -H "Authorization: Bearer $t"
-```
-
-完整端点、参数上限、编码要求见 [`docs/AI_API.md`](docs/AI_API.md)。
-`GET /` 会列出全部端点；`GET /job` 看进度；`POST /cancel` 立刻截断。
-
----
-
-## 从源码构建
-
-```powershell
-python -m pip install -r requirements-desktop.txt
-.\build-desktop.ps1
-```
-
-需要 Windows x64 + Python 3.12。构建脚本会先做 JS/Python 语法检查，再跑打包版自检。
-
-目录：
-
-```
-ntqq/            业务代码（解密、索引、协议、图片、API、MCP）
-ntqq/ui/         界面（原生 HTML/CSS/JS，无框架）
-native/          随包的两个原生模块（管道与协议转发）
-docs/            原理、排错、接口文档
-tests/           单元测试
-dist/            成品 exe
-mcp/             MCP 配置模板与说明
-```
-
----
-
-## 隐私
-
-- 所有解析都在本机完成，程序不发起任何遥测请求
-- HTTP API 只监听回环地址，token 每次启动轮换
-- 导出的文件由你自己保存；本仓库不含任何聊天数据
-
----
-
-## 许可
-
-[GPL-3.0](LICENSE)（GNU 通用公共许可证第 3 版）。修改、再分发请遵循 GPL-3.0 的源码开放要求。
+- [MCP 配置](mcp/README.md) · [HTTP API 与工具说明](docs/AI_API.md) · [从源码构建](build-desktop.ps1)
+- 聊天档案在本机读取、检索和导出。头像与图片可按需联网获取。
+- 源码采用 [GPL-3.0](LICENSE) 许可，欢迎公开审计。
