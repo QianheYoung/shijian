@@ -1,16 +1,10 @@
 """Adapters for stable NTQQ snapshots and existing message exports."""
 import base64
 import ctypes
-try:
-    import ctypes.wintypes as wt
-except Exception:                     # Linux 没有 wintypes
-    wt = None
+import ctypes.wintypes as wt
 import datetime as dt
 import json
-try:
-    import msvcrt
-except ImportError:
-    msvcrt = None
+import msvcrt
 import os
 import re
 import sqlite3

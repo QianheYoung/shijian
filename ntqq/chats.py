@@ -89,8 +89,8 @@ def copy_slow(src_path: str, dst_path: str, skip: int = HEADER_SIZE,
     should_stop = stop or (lambda: False)
     report = progress or (lambda a, b: None)
 
-    # 打开源文件：Windows 上尽量宽松共享，不挡 QQ；其它平台普通读
-    if use_shared and os.name == "nt":
+    # 打开源文件：尽量宽松共享，不挡 QQ
+    if use_shared:
         stream = _open_shared(src_path)
     else:
         stream = open(src_path, "rb")
@@ -414,6 +414,61 @@ def list_conversations(nt_msg_work: str, key: str,
         out = out[:limit]
     say(f"共 {len(out)} 个群")
     return out
+
+
+def list_private(nt_msg_work: str, key: str,
+                 names: Optional[dict] = None,
+                 account: str = "",
+                 progress: Optional[Callable[[str], None]] = None,
+                 limit: int = 0) -> list[dict]:
+    """
+    列出私聊对象。
+
+    私聊的会话标识是 c2c_msg_table 的 [40030]（QQ 号），
+    不是 [40020] 的 uid；这里统一按 QQ 号返回。
+    """
+    say = progress or (lambda m: None)
+    names = names or {}
+    try:
+        con = open_work(nt_msg_work, key)
+    except Exception:                                         # noqa: BLE001
+        return []
+    out = []
+    try:
+        rows = con.execute(
+            "SELECT [40030], MAX([40011]) FROM c2c_msg_table "
+            "WHERE [40030] IS NOT NULL GROUP BY [40030] "
+            "ORDER BY MAX([40011]) DESC").fetchall()
+    except Exception:                                         # noqa: BLE001
+        rows = []
+    finally:
+        con.close()
+
+    for uin, last in rows:
+        try:
+            uin = int(uin)
+        except (TypeError, ValueError):
+            continue
+        if uin <= 0 or str(uin) == str(account):
+            continue
+        info = names.get(str(uin)) or {}
+        name = (info.get("remark") or info.get("nick") or "").strip()
+        if not name:
+            name = f"QQ {uin}"
+        letter, color = _placeholder(name)
+        out.append({
+            "kind": "private",
+            "id": str(uin),
+            "name": name,
+            "sub": "私聊",
+            "count": None,
+            "first": 0,
+            "last": last or 0,
+            "letter": letter,
+            "color": color,
+        })
+    say(f"共 {len(out)} 个私聊")
+    return out[:limit] if limit else out
 
 
 def _orphan_group_ids(nt_msg_work: str, key: str, known: set) -> list[int]:

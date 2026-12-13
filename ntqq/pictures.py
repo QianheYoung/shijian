@@ -460,7 +460,7 @@ if __name__ == "__main__":
     except Exception:                                         # noqa: BLE001
         pass
 
-    root = Path(r"F:\QQ聊天记录\Tencent Files\2312821679\nt_qq")
+    root = Path(r"F:\QQ聊天记录\Tencent Files\<QQ>\nt_qq")
     st = describe(root)
     print("索引状态:")
     for k, v in st.items():

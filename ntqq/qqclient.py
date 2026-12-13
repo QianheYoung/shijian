@@ -586,7 +586,7 @@ if __name__ == "__main__":
 
     print(json.dumps(describe(), ensure_ascii=False, indent=2))
 
-    db = r"%USERPROFILE%\\Documents\Tencent Files\<QQ>\nt_qq\nt_db\nt_msg.db"
+    db = r"F:\QQ聊天记录\Tencent Files\<QQ>\nt_qq\nt_db\nt_msg.db"
     c = QQClient(verbose=True)
     r = c.attach()
     print(json.dumps(r, ensure_ascii=False, indent=2, default=str))

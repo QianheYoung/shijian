@@ -6,7 +6,7 @@ Windows x64 单文件程序，不装 Python、不连任何外部服务、不上�
 
 - 许可：**CC BY-SA 4.0**
 - 成品： [`dist/Shijian.exe`](dist/Shijian.exe)（约 16 MB，双击即用）
-- 文档：[`docs/AI_API.md`](docs/AI_API.md) · [`docs/MIGRATE.md`](docs/MIGRATE.md) · [`docs/PRINCIPLE.md`](docs/PRINCIPLE.md) · [`docs/PITFALLS.md`](docs/PITFALLS.md)
+- 文档：[`docs/AI_API.md`](docs/AI_API.md) · [`docs/MIGRATE.md`](docs/MIGRATE.md)
 
 ---
 
@@ -18,6 +18,7 @@ Windows x64 单文件程序，不装 Python、不连任何外部服务、不上�
 | 全文检索 | 本地 fts5 trigram 索引，十几万条里搜中文 10 ms 级 |
 | 按会话导出 | JSONL / CSV / TXT / HTML / SJDB，可选打包图片 |
 | 图片 | 优先读本机缓存；未缓存的按需联网取（很慢，见文档） |
+| 私聊列表 | 会话选择器同时列出群聊与私聊（按 QQ 号、本机昵称） |
 | 群资料 | 群名、人数、成员、身份（群主/管理员/成员） |
 | 协议调用 | 105 个 OIDB 协议，发消息 / 禁言 / 踢人 / 改名片 |
 | HTTP API | 只监听 `127.0.0.1`，随机 token，`GET /job` 看进度 |
@@ -67,28 +68,6 @@ irm https://raw.githubusercontent.com/shiroko20061214/shijian/main/install.ps1 |
 
 ---
 
-
-## Linux（HTTP API）
-
-Linux 版有窗口和纯 API 两种形态：窗口复用同一套界面，API 只监听 127.0.0.1。
-MCP 仍然只在 Windows 版里。
-
-`ash
-sudo apt install -y python3-venv gdb
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-linux.txt
-
-python3 linux_main.py --db ~/.config/QQ/nt_qq_*/nt_db/nt_msg.db \
-    --key '<16位密钥>' --api 8737
-
-# 或者开窗口（需要 GTK/WebKit2）
-python3 linux_main.py --ui
-`
-
-取密钥（gdb 断点）、systemd、完整端点示例见 [docs/LINUX.md](docs/LINUX.md)。
-GitHub Actions 会在 push/打 tag 时自动构建 Linux 包，见 .github/workflows/build-linux.yml。
-
----
 
 ## 给 AI：MCP 接入
 

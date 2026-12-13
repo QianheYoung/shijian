@@ -202,7 +202,7 @@ if __name__ == "__main__":
     except Exception:                                         # noqa: BLE001
         pass
 
-    roots = sys.argv[1:] or [r"%USERPROFILE%\\Documents"]
+    roots = sys.argv[1:] or [r"F:\QQ聊天记录"]
     print("=== 本机账号 ===")
     for a in all_accounts(roots):
         state = "登录中" if a["active"] else (

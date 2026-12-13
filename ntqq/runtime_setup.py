@@ -1,15 +1,9 @@
 """Verified, user-local Windows x64 runtimes for the desktop settings page."""
 import ctypes
-try:
-    from ctypes import wintypes
-except Exception:                     # Linux 没有 wintypes
-    wintypes = None
+from ctypes import wintypes
 from dataclasses import dataclass
 import hashlib
-try:
-    import msvcrt
-except ImportError:
-    msvcrt = None
+import msvcrt
 import os
 from pathlib import Path, PureWindowsPath
 import shutil

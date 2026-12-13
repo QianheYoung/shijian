@@ -27,7 +27,7 @@ def main():
             # 诊断：完全复现 GUI 的直连取密钥路径，打印每步
             idx = sys.argv.index("--test-direct")
             db = (sys.argv[idx + 1] if idx + 1 < len(sys.argv)
-                  else r"%USERPROFILE%\\Documents\Tencent Files\<QQ>\nt_qq\nt_db\nt_msg.db")
+                  else r"F:\QQ聊天记录\Tencent Files\<QQ>\nt_qq\nt_db\nt_msg.db")
             print(f"库: {db}", flush=True)
 
             from ntqq import loginstate
