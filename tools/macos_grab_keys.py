@@ -33,11 +33,11 @@ def main() -> int:
             print(f"  [失败] {e}", flush=True)
 
     print("\n=== [2/2] 扫描 QQ (NTQQ) 密钥 ===", flush=True)
-    stores = win.find_stores(win.roots())
+    stores = sorted(win.find_stores(win.roots()), key=lambda x: x.get("size", 0), reverse=True)
     if not stores:
         print("未检测到本机 QQ nt_msg.db（请确认 QQ 已登录，或手动传路径运行：sudo .venv/bin/python desktop_main.py --grab-key <nt_msg.db>）。", flush=True)
     for st in stores:
-        print(f"QQ 账号: {st.get('account') or '未知'} ({st['path']})", flush=True)
+        print(f"QQ 账号: {st.get('account') or '未知'} ({st['path']}, {st.get('size', 0) // (1024*1024)} MB)", flush=True)
         try:
             k = keyscan.grab(st["path"], verbose=True)
             if k:

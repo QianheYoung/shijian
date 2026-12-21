@@ -200,10 +200,13 @@ class _MacMem:
             )
             if kr != 0 or size.value == 0:
                 break
-            # vm_region_submap_short_info_64:
-            # info[0] = protection (int32), info[1] = max_protection, ..., info[9] = is_submap (boolean_t)
+            # vm_region_submap_short_info_64 (packed 4-byte):
+            # info[0]=protection, info[1]=max_protection, info[2]=inheritance,
+            # info[3..4]=offset(u64), info[5]=user_tag, info[6]=ref_count,
+            # info[7]=shadow_depth(u16)+external_pager(u8)+share_mode(u8),
+            # info[8]=is_submap(boolean_t)
             prot = int(info[0])
-            is_submap = int(info[9])
+            is_submap = int(info[8])
             if is_submap:
                 depth.value += 1
                 continue
