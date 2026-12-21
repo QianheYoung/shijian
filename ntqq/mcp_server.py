@@ -438,6 +438,42 @@ class McpServer:
                 pass
             self._svc = None
 
+    def _try_wx_sync(self) -> str:
+        """通过 ApiService 正式方法触发微信增量刷新；失败时返回明确提示，不静默吞错。"""
+        fn = getattr(self.svc, "wx_sync", None)
+        if not callable(fn):
+            return ""
+        try:
+            r = fn()
+            if isinstance(r, dict) and r.get("error"):
+                return f"[提示] 微信增量刷新失败：{r['error']}（以下为已有索引结果）"
+            return ""
+        except Exception as exc:                              # noqa: BLE001
+            return f"[提示] 微信增量刷新失败：{exc}（以下为已有索引结果）"
+
+    def _qq_index(self):
+        from pathlib import Path
+        fn = getattr(self.svc, "qq_index_path", None)
+        if callable(fn):
+            p = fn()
+            if p:
+                p = Path(p)
+                if p.is_file():
+                    return p
+        return None
+
+    def _wx_index(self):
+        from pathlib import Path
+        from . import ai_tools
+        fn = getattr(self.svc, "wx_index_path", None)
+        if callable(fn):
+            p = fn()
+            if p:
+                p = Path(p)
+                if p.is_file():
+                    return p
+        return ai_tools.default_wx_index()
+
     # ── 工具分发 ────────────────────────────────────
     def call(self, name: str, args: dict) -> str:
         """返回给 AI 的文本。所有结果都序列化成 JSON 字符串。"""
@@ -577,14 +613,12 @@ class McpServer:
                 )
 
             if name == "shijian_wechat_chats":
-                try:
-                    self.svc._d.wx_sync()
-                except Exception:
-                    pass
+                sync_warn = self._try_wx_sync()
                 chats = self.svc.wx_chats().get("chats", [])
                 if not chats:
-                    return "还没有读取微信，先调用 shijian_wechat_open。"
-                lines = [f"共 {len(chats)} 个微信会话："]
+                    msg = "还没有读取微信，先调用 shijian_wechat_open。"
+                    return f"{sync_warn}\n{msg}" if sync_warn else msg
+                lines = ([sync_warn] if sync_warn else []) + [f"共 {len(chats)} 个微信会话："]
                 for c in chats[:80]:
                     lines.append(f"· {c.get('conv', ''):<28} "
                                  f"{str(c.get('title') or '')[:24]:<26} "
@@ -594,22 +628,21 @@ class McpServer:
                 return "\n".join(lines)
 
             if name == "shijian_wechat_messages":
-                try:
-                    self.svc._d.wx_sync()
-                except Exception:
-                    pass
+                sync_warn = self._try_wx_sync()
                 from . import ai_tools
                 conv = a.get("conv", "")
-                wx_idx = ai_tools.default_wx_index()
+                wx_idx = self._wx_index()
                 if wx_idx and conv:
                     conv = ai_tools.resolve_conv(wx_idx, conv)
                 r = self.svc.wx_messages(conv, a.get("q", ""),
                                          a.get("cursor"))
                 items = r.get("items") or []
                 if not items:
-                    return "这个会话没有更多消息。"
-                lines = [f"{conv} · 本页 {len(items)} 条"
-                         f"（总计 {r.get('total', '?')}）"]
+                    msg = "这个会话没有更多消息。"
+                    return f"{sync_warn}\n{msg}" if sync_warn else msg
+                lines = ([sync_warn] if sync_warn else []) + [
+                    f"{conv} · 本页 {len(items)} 条（总计 {r.get('total', '?')}）"
+                ]
                 for it in items:
                     who = it.get("nickname") or it.get("sender_uin") or "?"
                     txt = str(it.get("text") or "").replace("\n", " ")[:150]
@@ -625,14 +658,12 @@ class McpServer:
                 return f"已导出 {r['count']:,} 条到 {r['out']}"
 
             if name == "shijian_wechat_search":
-                try:
-                    self.svc._d.wx_sync()
-                except Exception:
-                    pass
+                sync_warn = self._try_wx_sync()
                 from . import ai_tools
-                wx_idx = ai_tools.default_wx_index()
+                wx_idx = self._wx_index()
                 if not wx_idx:
-                    return "尚未建立微信索引，请先调用 shijian_wechat_open。"
+                    msg = "尚未建立微信索引，请先调用 shijian_wechat_open。"
+                    return f"{sync_warn}\n{msg}" if sync_warn else msg
                 r = ai_tools.search_index(
                     wx_idx,
                     q=a.get("q", ""),
@@ -645,8 +676,11 @@ class McpServer:
                 )
                 items = r["items"]
                 if not items:
-                    return "微信中没有匹配的消息。"
-                lines = [f"微信全局搜索命中 {r['total']:,} 条，返回前 {len(items)} 条："]
+                    msg = "微信中没有匹配的消息。"
+                    return f"{sync_warn}\n{msg}" if sync_warn else msg
+                lines = ([sync_warn] if sync_warn else []) + [
+                    f"微信全局搜索命中 {r['total']:,} 条，返回前 {len(items)} 条："
+                ]
                 for it in items:
                     txt = it["text"].replace("\n", " ")[:140]
                     lines.append(
@@ -657,8 +691,8 @@ class McpServer:
 
             if name == "shijian_find_chat":
                 from . import ai_tools
-                wx_idx = ai_tools.default_wx_index()
-                qq_idx = getattr(getattr(self.svc, "_d", None), "_index", None)
+                wx_idx = self._wx_index()
+                qq_idx = self._qq_index()
                 items = ai_tools.find_chat(
                     a.get("q", ""),
                     wx_index=wx_idx,
@@ -678,8 +712,7 @@ class McpServer:
             if name == "shijian_context":
                 from . import ai_tools
                 plat = a.get("platform", "wechat")
-                idx = (ai_tools.default_wx_index() if plat == "wechat"
-                       else getattr(getattr(self.svc, "_d", None), "_index", None))
+                idx = self._wx_index() if plat == "wechat" else self._qq_index()
                 if not idx or not idx.is_file():
                     return (f"尚未打开 {plat} 索引，请先调用 "
                             + ("shijian_wechat_open。" if plat == "wechat" else "shijian_open。"))
@@ -698,24 +731,24 @@ class McpServer:
                 return "\n".join(lines)
 
             if name == "shijian_recent":
-                try:
-                    if (a.get("platform") or "all") in ("all", "wechat"):
-                        self.svc._d.wx_sync()
-                except Exception:
-                    pass
+                plat = a.get("platform") or "all"
+                sync_warn = self._try_wx_sync() if plat in ("all", "wechat") else ""
                 from . import ai_tools
-                wx_idx = ai_tools.default_wx_index()
-                qq_idx = getattr(getattr(self.svc, "_d", None), "_index", None)
+                wx_idx = self._wx_index()
+                qq_idx = self._qq_index()
                 items = ai_tools.get_recent(
                     wx_index=wx_idx, qq_index=qq_idx,
                     hours=float(a.get("hours") or 24),
-                    platform=a.get("platform") or "all",
+                    platform=plat,
                     conv=a.get("conv", ""),
                     limit=int(a.get("limit") or 50),
                 )
                 if not items:
-                    return "最近指定时间范围内没有已索引的消息（如需刷新请先调用 shijian_wechat_open 或 shijian_open）。"
-                lines = [f"最近 {a.get('hours') or 24} 小时动态（返回 {len(items)} 条）："]
+                    msg = "最近指定时间范围内没有已索引的消息（如需刷新请先调用 shijian_wechat_open 或 shijian_open）。"
+                    return f"{sync_warn}\n{msg}" if sync_warn else msg
+                lines = ([sync_warn] if sync_warn else []) + [
+                    f"最近 {a.get('hours') or 24} 小时动态（返回 {len(items)} 条）："
+                ]
                 for it in items:
                     txt = it["text"].replace("\n", " ")[:140]
                     lines.append(f"· [{it['platform']}|{it['title']}] {it['time_iso']} {it['sender']}: {txt}")
@@ -724,8 +757,7 @@ class McpServer:
             if name == "shijian_stats":
                 from . import ai_tools
                 plat = a.get("platform", "wechat")
-                idx = (ai_tools.default_wx_index() if plat == "wechat"
-                       else getattr(getattr(self.svc, "_d", None), "_index", None))
+                idx = self._wx_index() if plat == "wechat" else self._qq_index()
                 if not idx or not idx.is_file():
                     return (f"尚未打开 {plat} 索引，请先调用 "
                             + ("shijian_wechat_open。" if plat == "wechat" else "shijian_open。"))

@@ -24,8 +24,6 @@ echo "=== [1/4] 更新版本号到 $VER ==="
 .venv/bin/python -c "
 from pathlib import Path
 import re
-p1 = Path('ntqq/updater.py')
-p1.write_text(re.sub(r'APP_VERSION\s*=\s*\"[^\"]+\"', f'APP_VERSION = \"$VER\"', p1.read_text('utf-8')), 'utf-8')
 p2 = Path('Shijian-macOS.spec')
 s2 = p2.read_text('utf-8')
 s2 = re.sub(r'(\"CFBundleShortVersionString\":\s*)\"[^\"]+\"', rf'\1\"$VER\"', s2)
@@ -33,8 +31,8 @@ s2 = re.sub(r'(\"CFBundleVersion\":\s*)\"[^\"]+\"', rf'\1\"$VER\"', s2)
 p2.write_text(s2, 'utf-8')
 "
 
-if ! git diff --quiet ntqq/updater.py Shijian-macOS.spec; then
-  git add ntqq/updater.py Shijian-macOS.spec
+if ! git diff --quiet Shijian-macOS.spec; then
+  git add Shijian-macOS.spec
   git commit -m "chore(release): bump macOS version to $VER"
 fi
 

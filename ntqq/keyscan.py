@@ -333,9 +333,7 @@ def prepare_work(db_path: str, work_db: Optional[str] = None) -> str:
     return work_db
 
 
-def _qq_cache_path() -> Path:
-    from .appdirs import app_dir
-    return app_dir() / "qq" / "keys.json"
+QQ_KEYCHAIN_SERVICE = "Shijian/QQ/Keys"
 
 
 def _load_cached_qq_key(salt: str, verify) -> Optional[str]:
@@ -343,17 +341,13 @@ def _load_cached_qq_key(salt: str, verify) -> Optional[str]:
     env_k = (os.environ.get("SHIJIAN_QQ_KEY") or "").strip()
     if env_k:
         candidates.append(env_k)
-    cf = _qq_cache_path()
-    if cf.is_file():
-        try:
-            data = json.loads(cf.read_text("utf-8"))
-            if isinstance(data, dict):
-                if salt in data:
-                    candidates.insert(0, str(data[salt]))
-                for v in data.values():
-                    candidates.append(str(v))
-        except Exception:
-            pass
+    from . import keychain
+    data = keychain.load_json_map(QQ_KEYCHAIN_SERVICE)
+    if isinstance(data, dict):
+        if salt in data:
+            candidates.insert(0, str(data[salt]))
+        for v in data.values():
+            candidates.append(str(v))
     for k in dict.fromkeys(candidates):
         if k and verify(k):
             return k
@@ -361,15 +355,12 @@ def _load_cached_qq_key(salt: str, verify) -> Optional[str]:
 
 
 def _save_cached_qq_key(salt: str, key: str) -> None:
-    cf = _qq_cache_path()
+    """将 QQ dbKey 安全写入 macOS 系统钥匙串（不写入明文文件）。"""
     try:
-        cf.parent.mkdir(parents=True, exist_ok=True)
-        data = json.loads(cf.read_text("utf-8")) if cf.is_file() else {}
-        if not isinstance(data, dict):
-            data = {}
-        data[salt] = key
-        cf.write_text(json.dumps(data, indent=2), "utf-8")
-    except Exception:
+        from . import keychain
+        if keychain.available():
+            keychain.save_json_map(QQ_KEYCHAIN_SERVICE, {salt: key})
+    except Exception:                                         # noqa: BLE001
         pass
 
 
@@ -442,7 +433,6 @@ def grab(db_path: str, work_db: Optional[str] = None,
                             if verify(cand):
                                 log(f"[+] 命中 pid={pid} offset=0x{base + idx:x}")
                                 log(f"    dbKey = {cand!r}  ({len(cand)} B)")
-                                _save_cached_qq_key(salt, cand)
                                 return cand
         finally:
             _close(h)
@@ -469,7 +459,6 @@ def grab(db_path: str, work_db: Optional[str] = None,
                     if verify(cand):
                         log(f"[+] 命中 pid={pid} offset=0x{base:x}")
                         log(f"    dbKey = {cand!r}  ({len(cand)} B)")
-                        _save_cached_qq_key(salt, cand)
                         return cand
         finally:
             _close(h)

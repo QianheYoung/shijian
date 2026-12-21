@@ -22,7 +22,7 @@
 <div class="searchrow"><label class="searchbox"><i data-i="search"></i><input id="wxQ" placeholder="搜索正文"></label></div>
 <div id="wxStream" class="scroll"></div><footer class="pager"><span id="wxResults"></span></footer></article></div></section>
 <section id="settings" class="screen" hidden><header><h1>设置</h1><button id="runtimeRefresh" class="soft"><i data-i="arrow-clockwise"></i>重新检测</button></header>
-<div id="runtimeSection" class="settings-body"><div class="settings-intro"><h2>运行环境</h2><p>按需安装独立运行环境。档案阅读、搜索和导出可直接使用。</p></div>
+<div id="runtimeSection" data-platform="win32" class="settings-body"><div class="settings-intro"><h2>运行环境</h2><p>按需安装独立运行环境。档案阅读、搜索和导出可直接使用。</p></div>
 <div id="runtimeList" class="runtime-list" aria-label="可选运行环境"></div><p id="runtimeProblem" class="query-problem" role="status" hidden></p>
 <div class="install-location"><i data-i="folder2-open"></i><div><strong>当前用户安装</strong><p>独立环境保存在 <code class="appdir-path" data-sub="Runtimes">%LOCALAPPDATA%\Shijian\Runtimes</code>。安装后可打开目录使用，系统 PATH 保持原设置。</p></div></div></div>
 <div class="settings-body"><div class="settings-intro"><h2>聊天图片</h2><p>图片优先读本机 QQ 缓存。未缓存的图片需要联网从腾讯取，链接会过期。</p></div>
@@ -34,7 +34,7 @@
 </div>
 <p id="picStat" class="muted" role="status"></p>
 <div class="install-location"><i data-i="images"></i><div><strong>缓存位置</strong><p>普通图片在 <code>nt_data/Pic</code>，动画表情在 <code>nt_data/Emoji</code>。设置保存到 <code class="appdir-path" data-sub="picture_prefs.json">%LOCALAPPDATA%\Shijian\picture_prefs.json</code>。</p></div></div></div>
-<div id="adminSection" class="settings-body"><div class="settings-intro"><h2>运行权限</h2><p>写入被拒绝时（提示 WinError 5 / 拒绝访问），可以用管理员身份重启一次。提权不会改系统设置，也不会自动执行。</p></div>
+<div id="adminSection" data-platform="win32" class="settings-body"><div class="settings-intro"><h2>运行权限</h2><p>写入被拒绝时（提示 WinError 5 / 拒绝访问），可以用管理员身份重启一次。提权不会改系统设置，也不会自动执行。</p></div>
 <div class="runbox"><p id="adminStat" class="muted" role="status">正在检测权限…</p>
 <div class="modalbuttons"><button id="elevate" class="soft"><i data-i="shield-lock"></i>以管理员身份重启</button></div></div>
 <p class="muted">权限只在当前这一次运行有效。管理员模式下窗口标题会带「管理员」字样。</p></div>
@@ -46,10 +46,6 @@
 <p id="apiStat" class="muted" role="status"></p>
 <div class="modalbuttons"><button id="apiHandoff" class="primary"><i data-i="clipboard"></i>复制给 AI 的提示词</button><button id="apiMcp" class="soft">MCP 配置</button><button id="apiCopy" class="soft">复制 API 信息</button></div>
 <p class="muted">点「复制给 AI 的提示词」会：开启 HTTP API → 生成一段短提示词 → 复制到剪贴板。粘给任意 AI 即可让它自己读文档、调接口。MCP 走 stdio，AI 客户端配置好后按需拉起，常驻不占端口。<br>读写设置走 <code>/settings</code>，执行任意操作走 <code>/action</code>，看进度走 <code>/job</code>。</p>
-</div>
-<div id="updateSection" class="settings-body" hidden><div class="settings-intro"><h2>应用更新</h2><p>从 GitHub Releases 检查最新版 macOS 安装包，支持校验 SHA-256 后一键替换并自动重启。</p></div>
-<div class="runbox"><p id="updateStat" class="muted" role="status">当前版本：检测中…</p>
-<div class="modalbuttons"><button id="btnCheckUpdate" class="soft"><i data-i="arrow-clockwise"></i>检查更新</button><button id="btnApplyUpdate" class="primary" hidden>一键更新并重启</button></div></div>
 </div>
 </section></main></div>
 <dialog id="modal" aria-labelledby="modalTitle"><div class="modalhead"><h2 id="modalTitle"></h2><button class="iconbtn" id="closeModal" aria-label="关闭"><i data-i="x-lg"></i></button></div><div id="modalBody"></div></dialog>

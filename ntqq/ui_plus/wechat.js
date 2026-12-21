@@ -5,6 +5,8 @@ const wxPlus = (() => {
   let detecting = false;
   let opening = false;
   let loaded = false;
+  let openedDb = '';
+  let syncGen = 0;
   let request = 0;
   let delay;
   let total = 0;
@@ -72,7 +74,7 @@ const wxPlus = (() => {
     if (active) {
       clearTimeout(delay);
       ++request;
-      loaded = false;
+      ++syncGen;
       showPicker(true);
       $('wxOpen').textContent = '正在读取…';
     } else {
@@ -83,6 +85,8 @@ const wxPlus = (() => {
 
   function opened(data) {
     loaded = true;
+    openedDb = (data && data.db_dir) || wxS.db || '';
+    ++syncGen;
     wxS.conv = wxS.chats[0]?.conv || '';
     wxS.items = [];
     $('wxFind').value = $('wxQ').value = '';
@@ -197,13 +201,18 @@ const wxPlus = (() => {
   });
   let syncing = false;
   setInterval(async () => {
-    if (!loaded || opening || syncing || $('wechat').hidden || $('wxWorkspace').hidden) return;
+    if (!loaded || !openedDb || opening || syncing || $('wechat').hidden || $('wxWorkspace').hidden) return;
     if (!window.pywebview?.api?.wx_sync) return;
+    const myGen = syncGen;
+    const myDb = openedDb;
     syncing = true;
     try {
-      const r = await window.pywebview.api.wx_sync(wxS.db || null, false);
+      const r = await window.pywebview.api.wx_sync(myDb, false);
+      if (myGen !== syncGen || myDb !== openedDb || opening) return;
       if (r && r.updated && r.added > 0) {
-        wxS.chats = await window.pywebview.api.wx_chats();
+        const latestChats = await window.pywebview.api.wx_chats();
+        if (myGen !== syncGen || myDb !== openedDb || opening) return;
+        wxS.chats = latestChats;
         drawChats();
         if (history.length === 1 && !$('wxQ').value.trim()) {
           await loadPage();

@@ -329,13 +329,11 @@ def _verify(enc_key: bytes, page1: bytes) -> bool:
     return hmac_mod.compare_digest(h.digest(), page1[PAGE - 64: PAGE])
 
 
-def _key_cache_path() -> Path:
-    from .appdirs import app_dir
-    return app_dir() / "wechat4" / "keys.json"
+WX_KEYCHAIN_SERVICE = "Shijian/WeChat4/Keys"
 
 
 def _load_cached_keys(salt_pages: dict[str, bytes]) -> dict[str, str]:
-    """从本地缓存或环境变量 SHIJIAN_WECHAT_KEY 中验证可用密钥（无需读进程内存）。"""
+    """从系统钥匙串（macOS Keychain）或环境变量 SHIJIAN_WECHAT_KEY 中验证可用密钥（绝不明文落盘）。"""
     exact_map: dict[str, str] = {}
     master_candidates: list[str] = []
     other_candidates: list[str] = []
@@ -344,23 +342,19 @@ def _load_cached_keys(salt_pages: dict[str, bytes]) -> dict[str, str]:
     if len(env_key) == 64:
         master_candidates.append(env_key)
 
-    cache_file = _key_cache_path()
-    if cache_file.is_file():
-        try:
-            data = json.loads(cache_file.read_text("utf-8"))
-            if isinstance(data, dict):
-                for k_name, v in data.items():
-                    k = str(v).strip().lower().removeprefix("0x")
-                    if len(k) != 64:
-                        continue
-                    if k_name == "_account_master_key":
-                        master_candidates.append(k)
-                    elif len(k_name) == 32:
-                        exact_map[k_name.lower()] = k
-                    else:
-                        other_candidates.append(k)
-        except Exception:
-            pass
+    from . import keychain
+    data = keychain.load_json_map(WX_KEYCHAIN_SERVICE)
+    if isinstance(data, dict):
+        for k_name, v in data.items():
+            k = str(v).strip().lower().removeprefix("0x")
+            if len(k) != 64:
+                continue
+            if k_name == "_account_master_key":
+                master_candidates.append(k)
+            elif len(k_name) == 32:
+                exact_map[k_name.lower()] = k
+            else:
+                other_candidates.append(k)
 
     found: dict[str, str] = {}
     # 1) 按 salt 精确命中（O(N)，毫秒级）
@@ -411,19 +405,14 @@ def _load_cached_keys(salt_pages: dict[str, bytes]) -> dict[str, str]:
 
 
 def _save_cached_keys(found: dict[str, str]) -> None:
+    """将已验证密钥安全写入 macOS 系统钥匙串（不写入明文文件）。"""
     if not found:
         return
-    cache_file = _key_cache_path()
     try:
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        existing = {}
-        if cache_file.is_file():
-            existing = json.loads(cache_file.read_text("utf-8"))
-            if not isinstance(existing, dict):
-                existing = {}
-        existing.update(found)
-        cache_file.write_text(json.dumps(existing, indent=2), "utf-8")
-    except Exception:
+        from . import keychain
+        if keychain.available():
+            keychain.save_json_map(WX_KEYCHAIN_SERVICE, found)
+    except Exception:                                         # noqa: BLE001
         pass
 
 
@@ -552,7 +541,6 @@ def scan_keys(db_dir: str,
                         pos = data.find(pat, pos + 1)
         if not found:
             raise ValueError("未在微信进程内存中找到通过 HMAC 校验的密钥")
-        _save_cached_keys(found)
         out = {}
         for rel, _p, salt, _page in dbs:
             if salt in found:
@@ -744,9 +732,11 @@ def iter_messages_from_conn(con, contacts: dict,
             title = (info.get("remark") or info.get("nick") or owner)
             sinfo = contacts.get(sender) or {}
             if kind == "group":
-                nick = sinfo.get("remark") or sinfo.get("nick") or ""
+                nick = sinfo.get("remark") or sinfo.get("nick") or ("未知" if not sender else "")
             else:
-                if sender == owner:
+                if not real_sender_id or not sender:
+                    nick = "未知"
+                elif sender == owner:
                     nick = title
                 else:
                     nick = sinfo.get("remark") or sinfo.get("nick") or "我"

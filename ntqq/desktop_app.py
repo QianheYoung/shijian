@@ -313,7 +313,6 @@ class Desktop(RuntimeSettings):
     def platform_info(self):
         import platform as _plat
         from .appdirs import app_dir
-        from . import updater
         is_mac = sys.platform == "darwin"
         arch = _plat.machine() or "x64"
         label = f"macOS ({arch})" if is_mac else "Windows x64"
@@ -329,34 +328,10 @@ class Desktop(RuntimeSettings):
             "is_macos": is_mac,
             "arch": arch,
             "label": label,
-            "version": updater.APP_VERSION,
             "app_dir": str(app_dir()),
             "mcp_command": cmd,
             "mcp_args": args,
         }
-
-    def check_update(self, repo=""):
-        from . import updater
-        return updater.check_update(repo or updater.DEFAULT_REPO)
-
-    def apply_update(self, repo=""):
-        from . import updater
-        with self._job("正在准备更新…"):
-            r = updater.apply_update(repo or updater.DEFAULT_REPO, progress=self._set_status)
-        if r.get("mode") == "restarting":
-            def _quit():
-                time.sleep(0.8)
-                try:
-                    self._shutdown()
-                finally:
-                    w = self._window
-                    if w is not None:
-                        try:
-                            w.destroy()
-                        except Exception:                     # noqa: BLE001
-                            pass
-            threading.Thread(target=_quit, name="update-quit", daemon=True).start()
-        return r
 
     # ── 权限 ────────────────────────────────────────
     def elevated(self):
@@ -803,8 +778,8 @@ class Desktop(RuntimeSettings):
     def wx_open(self, db_dir=None):
         return self._wx4().open(db_dir)
 
-    def wx_sync(self, db_dir=None, force=False):
-        return self._wx4().sync_incremental(db_dir, force=bool(force))
+    def wx_sync(self, db_dir=None, force=False, allow_default=False):
+        return self._wx4().sync_incremental(db_dir, force=bool(force), allow_default=bool(allow_default))
 
     def wx_chats(self):
         return self._wx4().chats()

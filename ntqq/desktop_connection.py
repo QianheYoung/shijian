@@ -48,33 +48,24 @@ if sys.platform == "win32":
         if not _api().CredDeleteW(TARGET, 1, 0) and ctypes.get_last_error() != 1168:
             raise ctypes.WinError(ctypes.get_last_error())
 else:
-    def _store_path():
-        from .appdirs import app_dir
-        return app_dir() / "connection.json"
-
     def remember(port, token):
-        p = _store_path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"port": int(port), "token": str(token)}), "utf-8")
-        try:
-            os.chmod(p, 0o600)
-        except OSError:
-            pass
+        from . import keychain
+        if not keychain.available():
+            raise RuntimeError("当前系统不支持记住连接凭据")
+        keychain.set_secret(TARGET, str(int(port)), str(token))
 
     def saved():
-        p = _store_path()
-        if not p.is_file():
+        from . import keychain
+        pair = keychain.get_secret(TARGET)
+        if not pair:
             return None
+        acct, secret = pair
         try:
-            data = json.loads(p.read_text("utf-8"))
-            return int(data["port"]), str(data["token"])
-        except Exception:                                     # noqa: BLE001
+            return int(acct), str(secret)
+        except (TypeError, ValueError):
             return None
 
     def forget():
-        p = _store_path()
-        try:
-            p.unlink(missing_ok=True)
-        except OSError:
-            pass
+        from . import keychain
+        keychain.delete_secret(TARGET)
 

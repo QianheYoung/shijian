@@ -29,6 +29,7 @@ class WeChat4Core:
         self._lock = threading.Lock()
         self._sync_lock = threading.Lock()
         self._db_dir = ""
+        self._opened_db_dir = ""
         self._last_sig = ""
 
     # ── 状态 ────────────────────────────────────────
@@ -106,11 +107,13 @@ class WeChat4Core:
                     staging.replace(owned)
                     self._index = owned
                     self._db_dir = db_dir
+                    self._opened_db_dir = str(Path(db_dir).resolve())
                     self._last_sig = wechat4_pc.db_signature(db_dir)
                     self._source = f"微信 {Path(db_dir).parent.name}"
                 finally:
                     staging.unlink(missing_ok=True)
                 return {"account": Path(db_dir).parent.name,
+                        "db_dir": self._opened_db_dir,
                         "messages": info.get("messages", 0),
                         "chats": info.get("chats", 0),
                         "contacts": len(contacts),
@@ -119,23 +122,31 @@ class WeChat4Core:
                 shutil.rmtree(work, ignore_errors=True)
 
     # ── 实时增量同步（WAL 热克隆 + SQLCipher 直连）────
-    def sync_incremental(self, db_dir=None, force=False):
+    def sync_incremental(self, db_dir=None, force=False, allow_default=False):
         """
-        检测 message_*.db 与 *-wal 变化，若微信有新消息则秒级增量写入 messages.sqlite。
-        返回 {"updated": bool, "added": int, "max_ts": int}。
+        检测已打开账号的 message_*.db 与 *-wal 变化，若有新消息则秒级增量写入 messages.sqlite。
+        严格绑定当前已打开账号与索引，防止切换未完成时串刷其他账号。
         """
         if not self._index.is_file():
             return {"updated": False, "added": 0, "reason": "no_index"}
         if not self._sync_lock.acquire(blocking=False):
             return {"updated": False, "added": 0, "reason": "busy"}
         try:
-            target_dir = str(db_dir or self._db_dir or "")
-            if not target_dir:
+            opened_dir = self._opened_db_dir
+            req_dir = str(Path(db_dir).resolve()) if db_dir else ""
+            if opened_dir:
+                if req_dir and req_dir != opened_dir:
+                    return {"updated": False, "added": 0, "reason": "account_mismatch"}
+                target_dir = opened_dir
+            elif req_dir:
+                target_dir = req_dir
+            elif allow_default:
                 accs = wechat4_pc.accounts()
                 if not accs:
                     return {"updated": False, "added": 0, "reason": "no_account"}
-                target_dir = accs[0]["db_dir"]
-                self._db_dir = target_dir
+                target_dir = str(Path(accs[0]["db_dir"]).resolve())
+            else:
+                return {"updated": False, "added": 0, "reason": "not_opened"}
 
             sig = wechat4_pc.db_signature(target_dir)
             if not sig:

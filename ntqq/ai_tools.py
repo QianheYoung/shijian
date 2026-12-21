@@ -68,13 +68,8 @@ def _primary_qq_store_and_key() -> tuple[Optional[str], Optional[str]]:
     stores = sorted(win.find_stores(win.roots()), key=lambda x: x.get("size", 0), reverse=True)
     if not stores:
         return None, None
-    cache_path = keyscan._qq_cache_path()
-    cached = {}
-    if cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text("utf-8"))
-        except Exception:
-            cached = {}
+    from . import keychain
+    cached = keychain.load_json_map(keyscan.QQ_KEYCHAIN_SERVICE)
     for st in stores:
         db_path = st["path"]
         try:

@@ -77,7 +77,7 @@ def verify_and_cache(key_dir: Path) -> int:
             keyscan._save_cached_qq_key(salt, hit)
             matched += 1
             print(f"[+] 校验通过！账号目录: {st.get('account')} ({st.get('size', 0)//(1024*1024)} MB)", flush=True)
-            print(f"    已自动缓存到: {keyscan._qq_cache_path()}", flush=True)
+            print(f"    已安全存入 macOS 系统钥匙串（{keyscan.QQ_KEYCHAIN_SERVICE}）", flush=True)
     if matched == 0:
         print("[-] 候选密钥均未能打开本机 nt_msg.db，请确认登录的是对应账号。", flush=True)
         return 1

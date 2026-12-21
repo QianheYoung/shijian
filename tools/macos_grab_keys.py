@@ -28,7 +28,8 @@ def main() -> int:
         print(f"账号: {acc['account']} ({acc['db_dir']})", flush=True)
         try:
             res = wechat4_pc.scan_keys(acc["db_dir"], progress=lambda m: print("  ", m, flush=True))
-            print(f"  [OK] 命中 {len(res)} 个库，已缓存到 {wechat4_pc._key_cache_path()}", flush=True)
+            wechat4_pc._save_cached_keys({v["salt"]: v["key"] for v in res.values()})
+            print(f"  [OK] 命中 {len(res)} 个库，已安全存入 macOS 系统钥匙串（{wechat4_pc.WX_KEYCHAIN_SERVICE}）", flush=True)
         except Exception as e:
             print(f"  [失败] {e}", flush=True)
 
@@ -41,7 +42,8 @@ def main() -> int:
         try:
             k = keyscan.grab(st["path"], verbose=True)
             if k:
-                print(f"  [OK] 已缓存到 {keyscan._qq_cache_path()}", flush=True)
+                keyscan._save_cached_qq_key(keyscan.read_salt(st["path"]), k)
+                print(f"  [OK] 已安全存入 macOS 系统钥匙串（{keyscan.QQ_KEYCHAIN_SERVICE}）", flush=True)
         except Exception as e:
             print(f"  [失败] {e}", flush=True)
 

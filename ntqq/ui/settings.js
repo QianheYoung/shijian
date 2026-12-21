@@ -355,11 +355,14 @@ async function platformAdapt(){
     if(!rawApi().platform_info)return;
     const info=window._shijianPlat=await rawApi().platform_info();
     if(!info)return;
-    if(info.is_macos){
-      if($('adminSection'))$('adminSection').hidden=true;
-      if($('runtimeSection'))$('runtimeSection').hidden=true;
-      if($('updateSection'))$('updateSection').hidden=false;
-      if($('updateStat'))$('updateStat').textContent='当前版本：v'+(info.version||'1.0.1')+'（macOS）';
+    if(typeof window._shijianFilterSettingTabs==='function'){
+      window._shijianFilterSettingTabs(info.platform||'');
+    }else{
+      const plat=String(info.platform||'').toLowerCase();
+      document.querySelectorAll('.settings-body[data-platform]').forEach(el=>{
+        const only=(el.getAttribute('data-platform')||'').toLowerCase();
+        el.hidden=Boolean(only&&plat&&only!==plat);
+      });
     }
     if(info.app_dir){
       const sep=info.is_macos?'/':'\\';
@@ -386,54 +389,4 @@ if(elevateBtn)elevateBtn.onclick=async()=>{
     if(r&&r.ok){modal('正在重启','<p>已请求管理员权限。在系统提示里点「是」，拾笺会自动关闭并以管理员身份重新打开。</p>');return;}
     throw Error((r&&r.error)||'提权失败');
   }catch(e){error(e);}
-};
-
-/* ── macOS 应用内检查更新与一键更新 ──────────────── */
-const btnCheckUpdate=$('btnCheckUpdate'), btnApplyUpdate=$('btnApplyUpdate');
-if(btnCheckUpdate)btnCheckUpdate.onclick=async()=>{
-  const stat=$('updateStat');
-  btnCheckUpdate.disabled=true;
-  if(stat)stat.textContent='正在检查 GitHub 最新版本…';
-  try{
-    const r=await rawApi().check_update();
-    if(r.has_update){
-      const mb=r.dmg_size?(' · '+(r.dmg_size/(1024*1024)).toFixed(1)+' MB'):'';
-      if(stat)stat.textContent='发现新版本 '+r.latest+'（当前 v'+r.current+mb+'）';
-      if(btnApplyUpdate){
-        btnApplyUpdate.hidden=false;
-        btnApplyUpdate.textContent=r.can_self_replace?'一键更新并重启':'前往下载新版';
-      }
-      toast('发现新版本 '+r.latest);
-    }else{
-      if(stat)stat.textContent='当前已是最新版本（v'+r.current+' / 最新 '+r.latest+'）';
-      if(btnApplyUpdate)btnApplyUpdate.hidden=true;
-      toast('已是最新版本');
-    }
-  }catch(e){
-    if(stat)stat.textContent='检查更新失败：'+(e.message||e);
-    error(e);
-  }finally{
-    btnCheckUpdate.disabled=false;
-  }
-};
-if(btnApplyUpdate)btnApplyUpdate.onclick=async()=>{
-  const stat=$('updateStat');
-  btnApplyUpdate.disabled=true;
-  if(btnCheckUpdate)btnCheckUpdate.disabled=true;
-  if(stat)stat.textContent='正在下载并校验安装包，请稍候…';
-  try{
-    const r=await rawApi().apply_update();
-    if(stat)stat.textContent=(r&&r.message)||'更新准备完成';
-    if(r&&r.mode==='restarting'){
-      modal('正在更新','<p>'+esc(r.message)+'</p><p class="muted">应用将自动关闭、替换新版并重新打开，请稍候几秒。</p>');
-    }else if(r&&r.message){
-      toast(r.message);
-    }
-  }catch(e){
-    if(stat)stat.textContent='更新失败：'+(e.message||e);
-    error(e);
-  }finally{
-    btnApplyUpdate.disabled=false;
-    if(btnCheckUpdate)btnCheckUpdate.disabled=false;
-  }
 };
