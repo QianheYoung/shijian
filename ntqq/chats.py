@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Optional
