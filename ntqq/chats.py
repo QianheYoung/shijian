@@ -123,6 +123,8 @@ def _open_shared(path: str):
     这样即使 QQ 正持有该文件，也能读，且不阻塞它继续写。
     失败退回普通 open。
     """
+    if sys.platform != "win32":
+        return open(str(path), "rb")
     try:
         import ctypes
         import msvcrt
