@@ -50,3 +50,14 @@ uv pip install --python .venv/bin/python -r requirements-macos.txt
     }
   }
   ```
+
+## 4. 新增 AI 增强 MCP 工具（共 27 个工具）
+
+在原版 22 个工具基础上，针对 AI 检索与总结场景新增了 5 个高频工具，并让 `shijian_qq_groups` 支持 macOS 本地离线读取：
+
+- `shijian_wechat_search`：微信全库跨会话搜索（支持关键词、发送者、消息类型、日期范围 `start`/`end`）
+- `shijian_find_chat`：跨微信与 QQ 按名称模糊查找群聊/联系人，快速定位 `conv` ID
+- `shijian_context`：按时间点展开某条命中消息前后的完整对话上下文（`before`/`after`）
+- `shijian_recent`：拉取最近 N 小时（默认 24h）的跨平台聊天动态，适合日报与群聊总结
+- `shijian_stats`：统计全库或单会话的消息总数、活跃天数、Top 发言人与消息类型分布
+

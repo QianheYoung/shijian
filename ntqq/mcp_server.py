@@ -203,6 +203,93 @@ TOOLS = [
         },
     },
     {
+        "name": "shijian_wechat_search",
+        "description": (
+            "在微信全部会话中全局搜索消息（无需先指定 conv）。"
+            "支持关键词、发送者、消息类型、日期范围（YYYY-MM-DD）；"
+            "如果本机已建过微信索引可直接毫秒级查询。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "q": dict(_S, description="搜索关键词（可选，与发送者/日期组合过滤）"),
+                "conv": dict(_S, description="可选，限定某个微信会话 conv"),
+                "sender": dict(_S, description="可选，发送者昵称片段或 wxid"),
+                "type": dict(_S, description="可选，消息类型，如 文本/图片/链接/文件"),
+                "start": dict(_S, description="可选，开始日期 YYYY-MM-DD"),
+                "end": dict(_S, description="可选，结束日期 YYYY-MM-DD"),
+                "limit": dict(_I, description="返回条数，默认 30，最大 200"),
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "shijian_find_chat",
+        "description": (
+            "跨微信与 QQ 按名称模糊查找群聊或私聊，快速拿到 conv ID。"
+            "支持同时匹配微信会话、QQ 本地群资料（group_info.db）与 QQ 联系人备注/昵称。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "q": dict(_S, description="群名、好友昵称、备注或 QQ/wxid 片段（留空列最近会话）"),
+                "limit": dict(_I, description="最多返回条数，默认 30"),
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "shijian_context",
+        "description": (
+            "按时间点展开某条命中消息前后的完整对话上下文，"
+            "用于理解某句搜索结果的前因后果。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "platform": {"type": "string", "enum": ["wechat", "qq"],
+                             "description": "平台：wechat 或 qq"},
+                "conv": dict(_S, description="会话 conv，如 group:123 或 private:wxid_xxx"),
+                "ts": dict(_S, description="锚点时间：Unix 时间戳或 YYYY-MM-DD HH:MM:SS"),
+                "before": dict(_I, description="向前取多少条，默认 10，最大 50"),
+                "after": dict(_I, description="向后取多少条，默认 10，最大 50"),
+            },
+            "required": ["platform", "conv", "ts"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "shijian_recent",
+        "description": (
+            "拉取最近 N 小时内的聊天动态（支持合并微信和 QQ 按时间倒序），"
+            "适合总结今天/本周群里和私聊发生了什么。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "hours": {"type": "number", "description": "回溯小时数，默认 24（如 168 表示最近 7 天）"},
+                "platform": {"type": "string", "enum": ["all", "wechat", "qq"],
+                             "description": "平台过滤，默认 all"},
+                "conv": dict(_S, description="可选，仅看指定会话"),
+                "limit": dict(_I, description="返回条数，默认 50，最大 200"),
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "shijian_stats",
+        "description": (
+            "统计微信或 QQ（全库或单会话）的消息总数、活跃天数、Top 10 发言人与消息类型分布。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "platform": {"type": "string", "enum": ["wechat", "qq"],
+                             "description": "平台：wechat 或 qq"},
+                "conv": dict(_S, description="可选，限定单个会话；省略统计全库"),
+                "start": dict(_S, description="可选，开始日期 YYYY-MM-DD"),
+                "end": dict(_S, description="可选，结束日期 YYYY-MM-DD"),
+            },
+            "required": ["platform"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "shijian_qq_status",
         "description": "直连 QQ 的状态：是否已连接、登录账号、可用协议数。",
         "inputSchema": {"type": "object", "properties": {},
@@ -509,6 +596,113 @@ class McpServer:
                                        a.get("out", ""))
                 return f"已导出 {r['count']:,} 条到 {r['out']}"
 
+            if name == "shijian_wechat_search":
+                from . import ai_tools
+                wx_idx = ai_tools.default_wx_index()
+                if not wx_idx:
+                    return "尚未建立微信索引，请先调用 shijian_wechat_open。"
+                r = ai_tools.search_index(
+                    wx_idx,
+                    q=a.get("q", ""),
+                    conv=a.get("conv", ""),
+                    sender=a.get("sender", ""),
+                    typ=a.get("type", ""),
+                    start=a.get("start", ""),
+                    end=a.get("end", ""),
+                    limit=int(a.get("limit") or 30),
+                )
+                items = r["items"]
+                if not items:
+                    return "微信中没有匹配的消息。"
+                lines = [f"微信全局搜索命中 {r['total']:,} 条，返回前 {len(items)} 条："]
+                for it in items:
+                    txt = it["text"].replace("\n", " ")[:140]
+                    lines.append(
+                        f"· [{it['title']}] {it['time_iso']} {it['sender']}: {txt} "
+                        f"(conv={it['conv']}, ts={it['ts']})"
+                    )
+                return "\n".join(lines)
+
+            if name == "shijian_find_chat":
+                from . import ai_tools
+                wx_idx = ai_tools.default_wx_index()
+                qq_idx = getattr(getattr(self.svc, "_d", None), "_index", None)
+                items = ai_tools.find_chat(
+                    a.get("q", ""),
+                    wx_index=wx_idx,
+                    qq_index=qq_idx,
+                    limit=int(a.get("limit") or 30),
+                )
+                if not items:
+                    return "未找到匹配的群聊或联系人。"
+                lines = [f"找到 {len(items)} 个匹配会话/联系人："]
+                for it in items:
+                    lines.append(
+                        f"· [{it['platform']}] {it['conv']:<26} {it['title'][:28]:<30} "
+                        f"{it['kind']:<7} {it['last_iso']}"
+                    )
+                return "\n".join(lines)
+
+            if name == "shijian_context":
+                from . import ai_tools
+                plat = a.get("platform", "wechat")
+                idx = (ai_tools.default_wx_index() if plat == "wechat"
+                       else getattr(getattr(self.svc, "_d", None), "_index", None))
+                if not idx or not idx.is_file():
+                    return (f"尚未打开 {plat} 索引，请先调用 "
+                            + ("shijian_wechat_open。" if plat == "wechat" else "shijian_open。"))
+                r = ai_tools.get_context(
+                    idx, a.get("conv", ""), a.get("ts", ""),
+                    before=int(a.get("before") or 10),
+                    after=int(a.get("after") or 10),
+                )
+                if not r["items"]:
+                    return "该时间点附近没有消息。"
+                lines = [f"[{plat}] {r['title']} ({r['conv']}) 上下文（共 {len(r['items'])} 条）："]
+                for it in r["items"]:
+                    mark = ">>> " if it["is_anchor"] else "    "
+                    txt = it["text"].replace("\n", " ")[:180]
+                    lines.append(f"{mark}{it['time_iso']} {it['sender']}: {txt}")
+                return "\n".join(lines)
+
+            if name == "shijian_recent":
+                from . import ai_tools
+                wx_idx = ai_tools.default_wx_index()
+                qq_idx = getattr(getattr(self.svc, "_d", None), "_index", None)
+                items = ai_tools.get_recent(
+                    wx_index=wx_idx, qq_index=qq_idx,
+                    hours=float(a.get("hours") or 24),
+                    platform=a.get("platform") or "all",
+                    conv=a.get("conv", ""),
+                    limit=int(a.get("limit") or 50),
+                )
+                if not items:
+                    return "最近指定时间范围内没有已索引的消息（如需刷新请先调用 shijian_wechat_open 或 shijian_open）。"
+                lines = [f"最近 {a.get('hours') or 24} 小时动态（返回 {len(items)} 条）："]
+                for it in items:
+                    txt = it["text"].replace("\n", " ")[:140]
+                    lines.append(f"· [{it['platform']}|{it['title']}] {it['time_iso']} {it['sender']}: {txt}")
+                return "\n".join(lines)
+
+            if name == "shijian_stats":
+                from . import ai_tools
+                plat = a.get("platform", "wechat")
+                idx = (ai_tools.default_wx_index() if plat == "wechat"
+                       else getattr(getattr(self.svc, "_d", None), "_index", None))
+                if not idx or not idx.is_file():
+                    return (f"尚未打开 {plat} 索引，请先调用 "
+                            + ("shijian_wechat_open。" if plat == "wechat" else "shijian_open。"))
+                r = ai_tools.get_stats(idx, conv=a.get("conv", ""),
+                                       start=a.get("start", ""), end=a.get("end", ""))
+                lines = [
+                    f"[{plat}] 统计（{a.get('conv') or '全库'}）：",
+                    f"· 总消息数：{r['total']:,} 条 · 活跃天数：{r['active_days']} 天",
+                    f"· 时间范围：{r['first_iso']} ~ {r['last_iso']}",
+                    "· Top 发言人：" + ", ".join(f"{s['sender']}({s['count']})" for s in r["top_senders"][:8]),
+                    "· 消息类型：" + ", ".join(f"{t['type']}({t['count']})" for t in r["types"][:8]),
+                ]
+                return "\n".join(lines)
+
             if name == "shijian_qq_status":
                 r = self.svc.qq_status()
                 lines = [f"引擎: {r.get('engine', '?')}",
@@ -522,6 +716,17 @@ class McpServer:
                 return "\n".join(lines)
 
             if name == "shijian_qq_groups":
+                if sys.platform == "darwin":
+                    from . import ai_tools
+                    gs = ai_tools.local_qq_groups()
+                    if not gs:
+                        return "未读到本地 QQ 群列表（请确认已缓存 QQ dbKey）。"
+                    lines = [f"本地 QQ 群列表 {len(gs)} 个："]
+                    for g in gs[:100]:
+                        lines.append(f"· {g['uin']:<12} {g['name'][:26]:<28} {g['members']} 人")
+                    if len(gs) > 100:
+                        lines.append(f"… 还有 {len(gs) - 100} 个")
+                    return "\n".join(lines)
                 r = self.svc.qq_groups()
                 gs = r.get("groups", [])
                 lines = [f"实时群列表 {len(gs)} 个："]
