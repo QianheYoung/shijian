@@ -603,21 +603,77 @@ def decrypt_all(db_dir: str, keys: dict, out_dir: Path,
     return out_dir
 
 
+def _clone_with_wal(src: Path, dst: Path) -> None:
+    """用 APFS cp -c（失败则普通复制）把主库及 -wal/-shm 热克隆到目标路径。"""
+    import shutil
+    import subprocess
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    for suf in ("", "-wal", "-shm"):
+        s = Path(str(src) + suf)
+        d = Path(str(dst) + suf)
+        if not s.is_file():
+            continue
+        if sys.platform == "darwin":
+            r = subprocess.run(["cp", "-c", str(s), str(d)], capture_output=True)
+            if r.returncode == 0:
+                continue
+        shutil.copy2(s, d)
+
+
+def open_cipher_clone(src_db: Path, enc_key_hex: str, tmp_dir: Path):
+    """热克隆加密库（含 -wal）并用 sqlcipher3 直连打开。"""
+    from sqlcipher3 import dbapi2 as sc
+    dst = tmp_dir / src_db.name
+    _clone_with_wal(src_db, dst)
+    salt = dst.open("rb").read(SALT_SZ).hex()
+    con = sc.connect(str(dst))
+    con.execute("PRAGMA cipher_page_size = 4096")
+    con.execute(f"PRAGMA key = \"x'{enc_key_hex}{salt}'\"")
+    con.execute("PRAGMA cipher_compatibility = 4")
+    return con
+
+
+def db_signature(db_dir: str) -> str:
+    """极速指纹：检测 message_*.db 及其 -wal 是否有新写入。"""
+    msg_dir = Path(db_dir) / "message"
+    if not msg_dir.is_dir():
+        return ""
+    parts = []
+    for p in sorted(msg_dir.glob("message_*.db*")):
+        if "_fts" in p.name or p.name.endswith("-shm"):
+            continue
+        try:
+            st = p.stat()
+            parts.append(f"{p.name}:{st.st_size}:{st.st_mtime_ns}")
+        except OSError:
+            continue
+    return "|".join(parts)
+
+
 # ── 解析 ─────────────────────────────────────────────
-def load_contacts(contact_db: Path) -> dict[str, dict]:
-    import sqlite3
+def load_contacts_from_conn(con) -> dict[str, dict]:
     out = {}
     try:
-        con = sqlite3.connect(str(contact_db))
         for row in con.execute(
                 "SELECT username, remark, nick_name, alias FROM contact"):
             u, remark, nick, alias = row
             if u:
                 out[u] = {"remark": remark or "", "nick": nick or "", "alias": alias or ""}
-        con.close()
     except Exception:                                         # noqa: BLE001
         pass
     return out
+
+
+def load_contacts(contact_db: Path) -> dict[str, dict]:
+    import sqlite3
+    try:
+        con = sqlite3.connect(str(contact_db))
+        try:
+            return load_contacts_from_conn(con)
+        finally:
+            con.close()
+    except Exception:                                         # noqa: BLE001
+        return {}
 
 
 def _decompress(blob) -> bytes:
@@ -636,18 +692,14 @@ def _decompress(blob) -> bytes:
         return bytes(blob)
 
 
-def iter_messages(msg_db: Path, contacts: dict,
-                  stop: Optional[Callable[[], bool]] = None,
-                  progress: Optional[Callable[[str], None]] = None) -> Iterable[dict]:
-    import sqlite3
+def iter_messages_from_conn(con, contacts: dict,
+                            since_ts: int = 0,
+                            stop: Optional[Callable[[], bool]] = None,
+                            progress: Optional[Callable[[str], None]] = None) -> Iterable[dict]:
     say = progress or (lambda m: None)
-    con = sqlite3.connect(str(msg_db))
-    con.row_factory = sqlite3.Row
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='Name2Id'").fetchone():
-        con.close()
         return
-    id2name = {r["rowid"]: r["user_name"] for r in con.execute(
-        "SELECT rowid,user_name FROM Name2Id")}
+    id2name = {r[0]: r[1] for r in con.execute("SELECT rowid,user_name FROM Name2Id")}
     tables = [r[0] for r in con.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'")]
     by_hash = {t[4:]: t for t in tables}
@@ -660,14 +712,22 @@ def iter_messages(msg_db: Path, contacts: dict,
         owner = table_owner.get(t, "")
         if not owner:
             continue
-        say(f"读取 {owner}")
-        for row in con.execute(f'SELECT * FROM "{t}" ORDER BY sort_seq ASC'):
+        if since_ts <= 0:
+            say(f"读取 {owner}")
+        sql = (
+            f'SELECT local_id, sort_seq, local_type, create_time, real_sender_id, message_content '
+            f'FROM "{t}" '
+            + ("WHERE create_time >= ? " if since_ts > 0 else "")
+            + "ORDER BY sort_seq ASC"
+        )
+        args = (since_ts,) if since_ts > 0 else ()
+        for row in con.execute(sql, args):
             if stop and stop():
                 raise InterruptedError("已停止")
-            typ_raw = int(row["local_type"] or 0)
+            local_id, sort_seq, typ_raw, create_time, real_sender_id, msg_content = row
+            typ_raw = int(typ_raw or 0)
             typ = typ_raw & 0xFFFFFFFF
-            sub = typ_raw >> 32
-            raw = _decompress(row["message_content"])
+            raw = _decompress(msg_content)
             text = ""
             if typ == 1:
                 text = raw.decode("utf-8", "replace")
@@ -678,7 +738,7 @@ def iter_messages(msg_db: Path, contacts: dict,
                     text = m.group(1).strip()
             if not text:
                 text = f"[{TYPE_LABEL.get(typ, '类型' + str(typ))}]"
-            sender = id2name.get(row["real_sender_id"], "")
+            sender = id2name.get(real_sender_id, "")
             kind = "group" if owner.endswith("@chatroom") else "private"
             info = contacts.get(owner) or {}
             title = (info.get("remark") or info.get("nick") or owner)
@@ -690,13 +750,23 @@ def iter_messages(msg_db: Path, contacts: dict,
             yield {
                 "conv": f"wechat:{owner}",
                 "kind": kind, "peer": owner, "title": title,
-                "time": int(row["create_time"] or 0),
+                "time": int(create_time or 0),
                 "sender_uin": sender, "sender_uid": sender,
                 "nickname": nick,
                 "type": "text" if typ == 1 else "media",
                 "type_label": TYPE_LABEL.get(typ, f"类型{typ}"),
                 "text": text,
-                "msg_id": str(row["local_id"]),
-                "seq": str(row["sort_seq"]),
+                "msg_id": str(local_id),
+                "seq": str(sort_seq),
             }
-    con.close()
+
+
+def iter_messages(msg_db: Path, contacts: dict,
+                  stop: Optional[Callable[[], bool]] = None,
+                  progress: Optional[Callable[[str], None]] = None) -> Iterable[dict]:
+    import sqlite3
+    con = sqlite3.connect(str(msg_db))
+    try:
+        yield from iter_messages_from_conn(con, contacts, since_ts=0, stop=stop, progress=progress)
+    finally:
+        con.close()

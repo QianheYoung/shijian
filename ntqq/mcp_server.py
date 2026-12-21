@@ -273,6 +273,14 @@ TOOLS = [
         },
     },
     {
+        "name": "shijian_current_time",
+        "description": (
+            "获取本机当前精确时间、时区、以及今天/昨天/本周一的 YYYY-MM-DD 日期。"
+            "处理“今天/昨天/本周/刚才”等相对时间查询前应先调用此工具。"),
+        "inputSchema": {"type": "object", "properties": {},
+                        "additionalProperties": False},
+    },
+    {
         "name": "shijian_stats",
         "description": (
             "统计微信或 QQ（全库或单会话）的消息总数、活跃天数、Top 10 发言人与消息类型分布。"),
@@ -560,7 +568,19 @@ class McpServer:
                         f"{r.get('chats', 0)} 个会话 · "
                         f"{r.get('contacts', 0):,} 个联系人")
 
+            if name == "shijian_current_time":
+                from . import ai_tools
+                t = ai_tools.current_time_info()
+                return (
+                    f"当前本机时间：{t['iso']}（时区 {t['timezone']}，时间戳 {t['timestamp']}）\n"
+                    f"今天：{t['today']} · 昨天：{t['yesterday']} · 本周一：{t['week_start']}"
+                )
+
             if name == "shijian_wechat_chats":
+                try:
+                    self.svc._d.wx_sync()
+                except Exception:
+                    pass
                 chats = self.svc.wx_chats().get("chats", [])
                 if not chats:
                     return "还没有读取微信，先调用 shijian_wechat_open。"
@@ -574,7 +594,15 @@ class McpServer:
                 return "\n".join(lines)
 
             if name == "shijian_wechat_messages":
+                try:
+                    self.svc._d.wx_sync()
+                except Exception:
+                    pass
+                from . import ai_tools
                 conv = a.get("conv", "")
+                wx_idx = ai_tools.default_wx_index()
+                if wx_idx and conv:
+                    conv = ai_tools.resolve_conv(wx_idx, conv)
                 r = self.svc.wx_messages(conv, a.get("q", ""),
                                          a.get("cursor"))
                 items = r.get("items") or []
@@ -597,6 +625,10 @@ class McpServer:
                 return f"已导出 {r['count']:,} 条到 {r['out']}"
 
             if name == "shijian_wechat_search":
+                try:
+                    self.svc._d.wx_sync()
+                except Exception:
+                    pass
                 from . import ai_tools
                 wx_idx = ai_tools.default_wx_index()
                 if not wx_idx:
@@ -666,6 +698,11 @@ class McpServer:
                 return "\n".join(lines)
 
             if name == "shijian_recent":
+                try:
+                    if (a.get("platform") or "all") in ("all", "wechat"):
+                        self.svc._d.wx_sync()
+                except Exception:
+                    pass
                 from . import ai_tools
                 wx_idx = ai_tools.default_wx_index()
                 qq_idx = getattr(getattr(self.svc, "_d", None), "_index", None)

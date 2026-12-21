@@ -27,6 +27,9 @@ class WeChat4Core:
         self._busy = False
         self._cancel = threading.Event()
         self._lock = threading.Lock()
+        self._sync_lock = threading.Lock()
+        self._db_dir = ""
+        self._last_sig = ""
 
     # ── 状态 ────────────────────────────────────────
     def _set_status(self, text):
@@ -102,6 +105,8 @@ class WeChat4Core:
                     owned = self._dir / "messages.sqlite"
                     staging.replace(owned)
                     self._index = owned
+                    self._db_dir = db_dir
+                    self._last_sig = wechat4_pc.db_signature(db_dir)
                     self._source = f"微信 {Path(db_dir).parent.name}"
                 finally:
                     staging.unlink(missing_ok=True)
@@ -112,6 +117,133 @@ class WeChat4Core:
                         "source": self._source}
             finally:
                 shutil.rmtree(work, ignore_errors=True)
+
+    # ── 实时增量同步（WAL 热克隆 + SQLCipher 直连）────
+    def sync_incremental(self, db_dir=None, force=False):
+        """
+        检测 message_*.db 与 *-wal 变化，若微信有新消息则秒级增量写入 messages.sqlite。
+        返回 {"updated": bool, "added": int, "max_ts": int}。
+        """
+        if not self._index.is_file():
+            return {"updated": False, "added": 0, "reason": "no_index"}
+        if not self._sync_lock.acquire(blocking=False):
+            return {"updated": False, "added": 0, "reason": "busy"}
+        try:
+            target_dir = str(db_dir or self._db_dir or "")
+            if not target_dir:
+                accs = wechat4_pc.accounts()
+                if not accs:
+                    return {"updated": False, "added": 0, "reason": "no_account"}
+                target_dir = accs[0]["db_dir"]
+                self._db_dir = target_dir
+
+            sig = wechat4_pc.db_signature(target_dir)
+            if not sig:
+                return {"updated": False, "added": 0, "reason": "no_db"}
+            if not force and sig == self._last_sig:
+                return {"updated": False, "added": 0}
+
+            keys = wechat4_pc.scan_keys(target_dir)
+            if not keys:
+                return {"updated": False, "added": 0, "reason": "no_keys"}
+
+            con_idx = sqlite3.connect(str(self._index))
+            try:
+                max_ts = int(con_idx.execute("SELECT COALESCE(MAX(ts), 0) FROM msg").fetchone()[0] or 0)
+            finally:
+                con_idx.close()
+            since_ts = max(0, max_ts - 5)
+
+            added = 0
+            work = Path(tempfile.mkdtemp(prefix="shijian-wx4-sync-"))
+            try:
+                contacts = {}
+                contact_rel = next((r for r in keys if r.replace("\\", "/").endswith("contact/contact.db")), None)
+                if contact_rel:
+                    try:
+                        c_con = wechat4_pc.open_cipher_clone(Path(target_dir) / contact_rel, keys[contact_rel]["key"], work)
+                        try:
+                            contacts = wechat4_pc.load_contacts_from_conn(c_con)
+                        finally:
+                            c_con.close()
+                    except Exception:
+                        pass
+
+                new_rows = []
+                for rel, info in sorted(keys.items()):
+                    norm = rel.replace("\\", "/")
+                    if not (norm.startswith("message/message_") and norm.endswith(".db")):
+                        continue
+                    stem = Path(norm).name[8:-3]
+                    if not stem.isdigit():
+                        continue
+                    m_con = wechat4_pc.open_cipher_clone(Path(target_dir) / rel, info["key"], work)
+                    try:
+                        for rec in wechat4_pc.iter_messages_from_conn(m_con, contacts, since_ts=since_ts):
+                            new_rows.append(rec)
+                    finally:
+                        m_con.close()
+
+                if new_rows:
+                    con_idx = sqlite3.connect(str(self._index))
+                    try:
+                        existing = set(
+                            con_idx.execute(
+                                "SELECT conv, mid, ts FROM msg WHERE ts >= ?", (since_ts,)
+                            ).fetchall()
+                        )
+                        has_ft = bool(
+                            con_idx.execute(
+                                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ft'"
+                            ).fetchone()
+                        )
+                        touched_convs: dict[str, tuple[str, str, str]] = {}
+                        with con_idx:
+                            for rec in new_rows:
+                                kind = rec["kind"]
+                                peer = str(rec["peer"])
+                                conv = f"{kind}:{peer}"
+                                mid = str(rec.get("msg_id") or "")
+                                ts = int(rec.get("time") or 0)
+                                if (conv, mid, ts) in existing:
+                                    continue
+                                existing.add((conv, mid, ts))
+                                body = str(rec.get("text") or "")
+                                nick = str(rec.get("nickname") or "")
+                                sender = str(rec.get("sender_uin") or "")
+                                uid = str(rec.get("sender_uid") or "")
+                                typ = str(rec.get("type_label") or "")
+                                seq = str(rec.get("seq") or "")
+                                search_txt = body.casefold()
+                                cur = con_idx.execute(
+                                    "INSERT INTO msg(conv,ts,sender,uid,nick,role,typ,body,mid,seq,extra,search) "
+                                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                                    (conv, ts, sender, uid, nick, "", typ, body, mid, seq, "{}", search_txt),
+                                )
+                                if has_ft and search_txt:
+                                    con_idx.execute(
+                                        "INSERT INTO ft(rowid, search) VALUES(?, ?)",
+                                        (cur.lastrowid, search_txt),
+                                    )
+                                touched_convs[conv] = (kind, peer, str(rec.get("title") or peer))
+                                added += 1
+                            for conv, (kind, peer, title) in touched_convs.items():
+                                cnt, last_t = con_idx.execute(
+                                    "SELECT COUNT(*), MAX(ts) FROM msg WHERE conv = ?", (conv,)
+                                ).fetchone()
+                                con_idx.execute(
+                                    "INSERT INTO chat(conv,kind,peer,title,total,last) VALUES(?,?,?,?,?,?) "
+                                    "ON CONFLICT(conv) DO UPDATE SET title=excluded.title, total=excluded.total, last=excluded.last",
+                                    (conv, kind, peer, title, int(cnt or 0), int(last_t or 0)),
+                                )
+                    finally:
+                        con_idx.close()
+                self._last_sig = sig
+                return {"updated": added > 0, "added": added, "max_ts": max(max_ts, max((r["time"] for r in new_rows), default=max_ts))}
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+        finally:
+            self._sync_lock.release()
 
     # ── 查询 ────────────────────────────────────────
     def chats(self):

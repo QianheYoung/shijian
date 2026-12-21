@@ -778,6 +778,9 @@ class Desktop(RuntimeSettings):
     def wx_open(self, db_dir=None):
         return self._wx4().open(db_dir)
 
+    def wx_sync(self, db_dir=None, force=False):
+        return self._wx4().sync_incremental(db_dir, force=bool(force))
+
     def wx_chats(self):
         return self._wx4().chats()
 

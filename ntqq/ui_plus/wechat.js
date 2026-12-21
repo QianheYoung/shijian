@@ -189,12 +189,31 @@ const wxPlus = (() => {
     delay = setTimeout(loadPage, 250);
   };
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey && e.key.toLowerCase() === 'f' && !$('modal').open && !$('wechat').hidden && !$('wxWorkspace').hidden) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !$('modal').open && !$('wechat').hidden && !$('wxWorkspace').hidden) {
       e.preventDefault();
       $('wxQ').focus();
       $('wxQ').select();
     }
   });
+  let syncing = false;
+  setInterval(async () => {
+    if (!loaded || opening || syncing || $('wechat').hidden || $('wxWorkspace').hidden) return;
+    if (!window.pywebview?.api?.wx_sync) return;
+    syncing = true;
+    try {
+      const r = await window.pywebview.api.wx_sync(wxS.db || null, false);
+      if (r && r.updated && r.added > 0) {
+        wxS.chats = await window.pywebview.api.wx_chats();
+        drawChats();
+        if (history.length === 1 && !$('wxQ').value.trim()) {
+          await loadPage();
+        }
+      }
+    } catch (_) {
+    } finally {
+      syncing = false;
+    }
+  }, 5000);
   bind('wxPrev', () => { if (history.length > 1) return loadPage(history.slice(0, -1)); });
   bind('wxNext', () => { if (next) return loadPage([...history, next]); });
   refreshButtons.forEach(b => bind(b.id, wxDetect));

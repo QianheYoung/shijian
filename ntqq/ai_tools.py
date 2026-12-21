@@ -109,6 +109,51 @@ def local_qq_groups(q: str = "") -> list[dict]:
     return out
 
 
+def current_time_info() -> dict:
+    """返回本机精确时间、时区与今天/昨天/本周一日期，供 AI 换算相对时间。"""
+    from datetime import timedelta
+    now = datetime.now().astimezone()
+    today = now.date()
+    yesterday = today - timedelta(days=1)
+    monday = today - timedelta(days=today.weekday())
+    return {
+        "iso": now.isoformat(timespec="seconds"),
+        "timestamp": int(now.timestamp()),
+        "timezone": str(now.tzinfo or "local"),
+        "today": today.isoformat(),
+        "yesterday": yesterday.isoformat(),
+        "week_start": monday.isoformat(),
+    }
+
+
+def resolve_conv(index_path: Path, conv_or_name: str) -> str:
+    """支持直接传群名/好友昵称，自动解析为标准 conv（group:... / private:...）。"""
+    val = (conv_or_name or "").strip()
+    if not val:
+        return ""
+    if val.startswith(("group:", "private:")):
+        return val
+    con = sqlite3.connect(str(index_path))
+    try:
+        # 1) 精确匹配 title 或 peer
+        row = con.execute(
+            "SELECT conv FROM chat WHERE title = ? OR peer = ? ORDER BY last DESC LIMIT 1",
+            (val, val),
+        ).fetchone()
+        if row:
+            return row[0]
+        # 2) 模糊匹配 title / peer
+        like = f"%{val.lower()}%"
+        row = con.execute(
+            "SELECT conv FROM chat WHERE LOWER(title) LIKE ? OR LOWER(peer) LIKE ? "
+            "ORDER BY last DESC LIMIT 1",
+            (like, like),
+        ).fetchone()
+        return row[0] if row else val
+    finally:
+        con.close()
+
+
 def search_index(index_path: Path, q: str = "", conv: str = "", sender: str = "",
                  typ: str = "", start: str = "", end: str = "",
                  limit: int = 30) -> dict:
@@ -119,6 +164,7 @@ def search_index(index_path: Path, q: str = "", conv: str = "", sender: str = ""
     params: list = []
 
     if conv:
+        conv = resolve_conv(index_path, conv)
         where.append("m.conv = ?")
         params.append(conv)
     if typ:
@@ -276,6 +322,7 @@ def find_chat(q: str, wx_index: Optional[Path] = None,
 
 def get_context(index_path: Path, conv: str, ts, before: int = 10, after: int = 10) -> dict:
     """获取某会话在指定时间点前后的完整对话上下文。"""
+    conv = resolve_conv(index_path, conv)
     anchor_ts = _parse_ts(ts)
     before = max(0, min(int(before or 10), 50))
     after = max(0, min(int(after or 10), 50))
@@ -354,6 +401,7 @@ def get_stats(index_path: Path, conv: str = "", start: str = "", end: str = "") 
     where = []
     params: list = []
     if conv:
+        conv = resolve_conv(index_path, conv)
         where.append("conv = ?")
         params.append(conv)
     if lo:
