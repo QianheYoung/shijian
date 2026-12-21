@@ -292,9 +292,10 @@ def make_verifier(work_db: str):
 
     def strict(key: str) -> bool:
         try:
+            escaped = key.replace("'", "''")
             conn = sc.connect(work_db)
             conn.execute("PRAGMA cipher_page_size = 4096")
-            conn.execute(f"PRAGMA key = '{key}'")
+            conn.execute(f"PRAGMA key = '{escaped}'")
             conn.execute("PRAGMA kdf_iter = 4000")
             conn.execute("PRAGMA cipher_hmac_algorithm = HMAC_SHA1")
             conn.execute("PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512")
@@ -312,14 +313,14 @@ def make_verifier(work_db: str):
 # ══════════════════════════════════════════════════════
 
 def prepare_work(db_path: str, work_db: Optional[str] = None) -> str:
-    """剥头生成验证用副本（保留 WAL）。"""
+    """剥头生成验证用副本（校验密钥只需主库前若干页，不复制 WAL 避免状态冲突）。"""
     if work_db is None:
         work_db = os.path.join(os.path.dirname(os.path.abspath(db_path)), ".nt_msg_work.db")
     expected_size = os.path.getsize(db_path) - 1024
     if os.path.exists(work_db) and os.path.getsize(work_db) == expected_size:
         return work_db
 
-    size = os.path.getsize(db_path) - 1024
+    size = expected_size
     with open(db_path, "rb") as f, open(work_db, "wb") as o:
         f.seek(1024)
         left = size
@@ -329,14 +330,6 @@ def prepare_work(db_path: str, work_db: Optional[str] = None) -> str:
                 break
             o.write(buf)
             left -= len(buf)
-
-    wal = db_path + "-wal"
-    if os.path.exists(wal):
-        import shutil
-        try:
-            shutil.copy2(wal, work_db + "-wal")
-        except OSError:
-            pass
     return work_db
 
 
