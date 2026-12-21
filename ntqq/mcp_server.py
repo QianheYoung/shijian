@@ -42,6 +42,8 @@ import json
 import sys
 import traceback
 
+from . import features
+
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "shijian"
 SERVER_VERSION = "1.0.0"
@@ -414,6 +416,19 @@ TOOLS = [
 ]
 
 
+_EXPERIMENTAL_TOOLS = {
+    "shijian_wechat_search", "shijian_find_chat", "shijian_context",
+    "shijian_recent", "shijian_stats",
+}
+
+
+def available_tools():
+    """Hide experimental tools unless SHIJIAN_FEATURE_EXPERIMENTAL_AI=1."""
+    if features.experimental_ai():
+        return TOOLS
+    return [t for t in TOOLS if t["name"] not in _EXPERIMENTAL_TOOLS]
+
+
 # ══════════════════════════════════════════════════════
 # 服务实现
 # ══════════════════════════════════════════════════════
@@ -478,6 +493,9 @@ class McpServer:
     def call(self, name: str, args: dict) -> str:
         """返回给 AI 的文本。所有结果都序列化成 JSON 字符串。"""
         a = args or {}
+        if name in _EXPERIMENTAL_TOOLS and not features.experimental_ai():
+            return ("实验性工具未启用。设置环境变量 "
+                    "SHIJIAN_FEATURE_EXPERIMENTAL_AI=1 后重启拾笺。")
         with self._lock:
             if name == "shijian_sources":
                 r = self.svc.sources()
@@ -895,7 +913,7 @@ class McpServer:
             return None
 
         if method == "tools/list":
-            return ok({"tools": TOOLS})
+            return ok({"tools": available_tools()})
 
         if method == "tools/call":
             name = params.get("name") or ""
