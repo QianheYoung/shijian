@@ -69,19 +69,26 @@ def main():
             db = sys.argv[idx + 1]
 
             try:
-                from ntqq import qqclient
-                c = qqclient.QQClient(verbose=True)
-                a = c.attach(reset=True)
-                if a.get("ok"):
-                    k = c.db_key(db)
-                    if k.get("db_key"):
-                        print(f"\n账号={c.account_uin}")
-                        print(f"DBKEY={k['db_key']}", flush=True)
-                        c.close()
+                if sys.platform == "darwin":
+                    from ntqq import keyscan
+                    db_key = keyscan.grab(db, verbose=True)
+                    if db_key:
+                        print(f"\nDBKEY={db_key}", flush=True)
                         return 0
-                c.close()
-                print(f"[失败] attach={a.get('ok')} {a.get('error') or ''}",
-                      flush=True)
+                else:
+                    from ntqq import qqclient
+                    c = qqclient.QQClient(verbose=True)
+                    a = c.attach(reset=True)
+                    if a.get("ok"):
+                        k = c.db_key(db)
+                        if k.get("db_key"):
+                            print(f"\n账号={c.account_uin}")
+                            print(f"DBKEY={k['db_key']}", flush=True)
+                            c.close()
+                            return 0
+                    c.close()
+                    print(f"[失败] attach={a.get('ok')} {a.get('error') or ''}",
+                          flush=True)
             except Exception as e:
                 print(f"[异常] {type(e).__name__}: {e}", flush=True)
             print("\nDBKEY=<not-found>", flush=True)
@@ -148,8 +155,8 @@ def main():
                 import traceback
                 traceback.print_exc()
         else:
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(None, str(e), "拾笺 · 启动失败", 0x10)
+            from ntqq import desktop_windows as win
+            win.alert(str(e))
         return 1
 
 

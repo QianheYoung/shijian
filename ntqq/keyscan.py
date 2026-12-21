@@ -36,47 +36,52 @@ SQLCipher 打开数据库时会为每个库建立 codec 上下文，里面同时
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import re
 import sys
 import time
-from ctypes import wintypes as w
+from pathlib import Path
 from typing import Iterator, Optional
 
 SALT_OFFSET = 47
 SALT_LEN = 128
 
 # ── Win32 ──────────────────────────────────────────────
-k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+if sys.platform == "win32":
+    from ctypes import wintypes as w
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-PROCESS_QUERY_INFORMATION = 0x0400
-PROCESS_VM_READ = 0x0010
-MEM_COMMIT = 0x1000
-PAGE_READABLE = (0x02, 0x04, 0x20, 0x40, 0x80)   # RO, RW, EXEC_R, EXEC_RW, RW_GUARD 近似
+    PROCESS_QUERY_INFORMATION = 0x0400
+    PROCESS_VM_READ = 0x0010
+    MEM_COMMIT = 0x1000
+    PAGE_READABLE = (0x02, 0x04, 0x20, 0x40, 0x80)
 
+    class MEMORY_BASIC_INFORMATION64(ctypes.Structure):
+        _fields_ = [
+            ("BaseAddress", ctypes.c_ulonglong),
+            ("AllocationBase", ctypes.c_ulonglong),
+            ("AllocationProtect", w.DWORD),
+            ("__alignment1", w.DWORD),
+            ("RegionSize", ctypes.c_ulonglong),
+            ("State", w.DWORD),
+            ("Protect", w.DWORD),
+            ("Type", w.DWORD),
+            ("__alignment2", w.DWORD),
+        ]
 
-class MEMORY_BASIC_INFORMATION64(ctypes.Structure):
-    _fields_ = [
-        ("BaseAddress", ctypes.c_ulonglong),
-        ("AllocationBase", ctypes.c_ulonglong),
-        ("AllocationProtect", w.DWORD),
-        ("__alignment1", w.DWORD),
-        ("RegionSize", ctypes.c_ulonglong),
-        ("State", w.DWORD),
-        ("Protect", w.DWORD),
-        ("Type", w.DWORD),
-        ("__alignment2", w.DWORD),
-    ]
-
-
-k32.OpenProcess.restype = w.HANDLE
-k32.OpenProcess.argtypes = (w.DWORD, w.BOOL, w.DWORD)
-k32.CloseHandle.argtypes = (w.HANDLE,)
-k32.ReadProcessMemory.argtypes = (w.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
-                                  ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t))
-k32.VirtualQueryEx.argtypes = (w.HANDLE, ctypes.c_void_p,
-                               ctypes.POINTER(MEMORY_BASIC_INFORMATION64), ctypes.c_size_t)
-k32.VirtualQueryEx.restype = ctypes.c_size_t
+    k32.OpenProcess.restype = w.HANDLE
+    k32.OpenProcess.argtypes = (w.DWORD, w.BOOL, w.DWORD)
+    k32.CloseHandle.argtypes = (w.HANDLE,)
+    k32.ReadProcessMemory.argtypes = (w.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                                      ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t))
+    k32.VirtualQueryEx.argtypes = (w.HANDLE, ctypes.c_void_p,
+                                   ctypes.POINTER(MEMORY_BASIC_INFORMATION64), ctypes.c_size_t)
+    k32.VirtualQueryEx.restype = ctypes.c_size_t
+else:
+    w = None
+    k32 = None
+    MEMORY_BASIC_INFORMATION64 = None
 
 
 # ══════════════════════════════════════════════════════
@@ -86,9 +91,19 @@ k32.VirtualQueryEx.restype = ctypes.c_size_t
 def qq_pids(name_hints=("qq.exe", "qqex.exe")) -> list[int]:
     """
     列出所有 QQ 进程 PID（按内存占用降序，主进程在前）。
-
-    不依赖 WMI/psutil：用 CreateToolhelp32Snapshot。
     """
+    if sys.platform == "darwin":
+        import psutil
+        out_mac: list[tuple[int, int]] = []
+        for p in psutil.process_iter(["pid", "name", "memory_info"]):
+            try:
+                nm = (p.info["name"] or "").casefold()
+                if nm == "qq":
+                    out_mac.append((p.info["pid"], p.info["memory_info"].rss))
+            except (psutil.Error, PermissionError):
+                continue
+        return [pid for pid, _ in sorted(out_mac, key=lambda x: x[1], reverse=True)]
+
     TH32CS_SNAPPROCESS = 0x00000002
     INVALID = w.HANDLE(-1).value
 
@@ -124,12 +139,25 @@ def qq_pids(name_hints=("qq.exe", "qqex.exe")) -> list[int]:
 
 
 def _open(pid: int):
+    if sys.platform == "darwin":
+        from .wechat4_pc import _MacMem
+        return _MacMem(pid)
     h = k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
     return h if h else None
 
 
+def _close(h):
+    if sys.platform == "darwin":
+        h.close()
+    elif k32 is not None:
+        k32.CloseHandle(h)
+
+
 def readable_regions(h) -> Iterator[tuple[int, int]]:
     """枚举可读的已提交内存区间 (base, size)。"""
+    if sys.platform == "darwin":
+        yield from h.regions()
+        return
     addr = 0
     mbi = MEMORY_BASIC_INFORMATION64()
     limit = 0x7FFFFFFFFFFF
@@ -148,6 +176,9 @@ def readable_regions(h) -> Iterator[tuple[int, int]]:
 
 
 def read_mem(h, base: int, size: int) -> Optional[bytes]:
+    if sys.platform == "darwin":
+        data = h.read(base, size)
+        return data if data else None
     buf = ctypes.create_string_buffer(size)
     got = ctypes.c_size_t(0)
     if k32.ReadProcessMemory(h, ctypes.c_void_p(base), buf, size, ctypes.byref(got)) and got.value:
@@ -261,9 +292,10 @@ def make_verifier(work_db: str):
 
     def strict(key: str) -> bool:
         try:
+            escaped = key.replace("'", "''")
             conn = sc.connect(work_db)
             conn.execute("PRAGMA cipher_page_size = 4096")
-            conn.execute(f"PRAGMA key = '{key}'")
+            conn.execute(f"PRAGMA key = '{escaped}'")
             conn.execute("PRAGMA kdf_iter = 4000")
             conn.execute("PRAGMA cipher_hmac_algorithm = HMAC_SHA1")
             conn.execute("PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512")
@@ -281,13 +313,14 @@ def make_verifier(work_db: str):
 # ══════════════════════════════════════════════════════
 
 def prepare_work(db_path: str, work_db: Optional[str] = None) -> str:
-    """剥头生成验证用副本（保留 WAL）。"""
+    """剥头生成验证用副本（校验密钥只需主库前若干页，不复制 WAL 避免状态冲突）。"""
     if work_db is None:
         work_db = os.path.join(os.path.dirname(os.path.abspath(db_path)), ".nt_msg_work.db")
-    if os.path.exists(work_db) and os.path.getsize(work_db) > 0:
+    expected_size = os.path.getsize(db_path) - 1024
+    if os.path.exists(work_db) and os.path.getsize(work_db) == expected_size:
         return work_db
 
-    size = os.path.getsize(db_path) - 1024
+    size = expected_size
     with open(db_path, "rb") as f, open(work_db, "wb") as o:
         f.seek(1024)
         left = size
@@ -297,15 +330,38 @@ def prepare_work(db_path: str, work_db: Optional[str] = None) -> str:
                 break
             o.write(buf)
             left -= len(buf)
-
-    wal = db_path + "-wal"
-    if os.path.exists(wal):
-        import shutil
-        try:
-            shutil.copy2(wal, work_db + "-wal")
-        except OSError:
-            pass
     return work_db
+
+
+QQ_KEYCHAIN_SERVICE = "Shijian/QQ/Keys"
+
+
+def _load_cached_qq_key(salt: str, verify) -> Optional[str]:
+    candidates: list[str] = []
+    env_k = (os.environ.get("SHIJIAN_QQ_KEY") or "").strip()
+    if env_k:
+        candidates.append(env_k)
+    from . import keychain
+    data = keychain.load_json_map(QQ_KEYCHAIN_SERVICE)
+    if isinstance(data, dict):
+        if salt in data:
+            candidates.insert(0, str(data[salt]))
+        for v in data.values():
+            candidates.append(str(v))
+    for k in dict.fromkeys(candidates):
+        if k and verify(k):
+            return k
+    return None
+
+
+def _save_cached_qq_key(salt: str, key: str) -> None:
+    """将 QQ dbKey 安全写入 macOS 系统钥匙串（不写入明文文件）。"""
+    try:
+        from . import keychain
+        if keychain.available():
+            keychain.save_json_map(QQ_KEYCHAIN_SERVICE, {salt: key})
+    except Exception:                                         # noqa: BLE001
+        pass
 
 
 def grab(db_path: str, work_db: Optional[str] = None,
@@ -320,7 +376,24 @@ def grab(db_path: str, work_db: Optional[str] = None,
     salt = read_salt(db_path)
     log(f"[1/4] dbSalt = {salt[:36]}…")
 
+    work = prepare_work(db_path, work_db)
+    verify = make_verifier(work)
+
+    cached = _load_cached_qq_key(salt, verify)
+    if cached:
+        log("[+] 已从本地缓存命中 QQ dbKey（无需扫描内存）")
+        return cached
+
     pats = salt_patterns(salt)
+    # 同时把偏移 1024 处的 16 字节 SQLCipher 真实 salt 加入搜索模式
+    try:
+        with open(db_path, "rb") as _f:
+            _f.seek(1024)
+            _csalt = _f.read(16)
+            if len(_csalt) == 16 and _csalt not in pats:
+                pats.insert(0, _csalt)
+    except OSError:
+        pass
     log(f"[2/4] salt 形态 {len(pats)} 种，扫 QQ 进程…")
 
     pids = qq_pids()
@@ -328,9 +401,6 @@ def grab(db_path: str, work_db: Optional[str] = None,
         log("[-] 未找到 QQ 进程。请先启动并登录 QQ。")
         return None
     log(f"      PID: {pids}")
-
-    work = prepare_work(db_path, work_db)
-    verify = make_verifier(work)
 
     tried: set[str] = set()
 
@@ -365,7 +435,7 @@ def grab(db_path: str, work_db: Optional[str] = None,
                                 log(f"    dbKey = {cand!r}  ({len(cand)} B)")
                                 return cand
         finally:
-            k32.CloseHandle(h)
+            _close(h)
 
     log(f"      第一轮试了 {len(tried)} 个候选，未命中")
 
@@ -391,7 +461,7 @@ def grab(db_path: str, work_db: Optional[str] = None,
                         log(f"    dbKey = {cand!r}  ({len(cand)} B)")
                         return cand
         finally:
-            k32.CloseHandle(h)
+            _close(h)
 
     log(f"[-] 共试 {len(tried)} 个候选，未命中。")
     log("    可能原因：QQ 尚未登录 / 库未被打开过 / QQ 版本改变了存储形态。")

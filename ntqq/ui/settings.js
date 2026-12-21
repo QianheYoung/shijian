@@ -232,18 +232,31 @@ if($('apiCopy'))$('apiCopy').onclick=async()=>{
   catch { toast('复制失败，请手动查看 ' + st.info_file); }
 };
 
-if($('apiMcp'))$('apiMcp').onclick=()=>{
+if($('apiMcp'))$('apiMcp').onclick=async()=>{
+  let info=window._shijianPlat;
+  if(!info&&rawApi().platform_info){
+    try{info=window._shijianPlat=await rawApi().platform_info();}catch(_){}
+  }
+  const cmd=(info&&info.mcp_command)||'Shijian-Plus.exe';
+  const args=(info&&info.mcp_args)||['--mcp'];
+  const isMac=!!(info&&info.is_macos);
   const cfg=JSON.stringify({
     mcpServers:{
-      shijian:{command:"Shijian-Plus.exe",args:["--mcp"]}
+      shijian:{command:cmd,args:args}
     }
   },null,2);
+  const hint=isMac
+    ? '把下面这段直接粘贴到 AI 客户端的 MCP 配置里（Antigravity / Claude Desktop / Cursor 等）即可使用，无需手动启动服务。'
+    : '把下面这段加到 AI 客户端的 MCP 配置里（Claude Desktop / Cursor / Continue 等），command 换成 Shijian-Plus.exe 的完整路径。通过 stdio 启动拾笺时，AI 客户端需以管理员身份运行。';
   modal('MCP 配置',
-    '<p class="muted">把下面这段加到 AI 客户端的 MCP 配置里（Claude Desktop / Cursor / Continue 等），'
-    +'command 换成 Shijian-Plus.exe 的完整路径。通过 stdio 启动拾笺时，AI 客户端需以管理员身份运行。</p>'
+    '<p class="muted">'+hint+'</p>'
     +'<pre style="max-height:280px;overflow:auto">'+esc(cfg)+'</pre>'
     +'<p class="muted">提供的工具：sources / open / chats / search / messages / export / qq_status / qq_groups / qq_key / pictures / wechat_accounts / wechat_open / wechat_chats / wechat_messages / wechat_export</p>'
-    +'<div class="modalbuttons"><button class="primary" id="mcpOk">知道了</button></div>');
+    +'<div class="modalbuttons"><button class="soft" id="mcpCopy">复制配置</button><button class="primary" id="mcpOk">知道了</button></div>');
+  bind('mcpCopy',async()=>{
+    try{await navigator.clipboard.writeText(cfg);toast('已复制 MCP 配置');}
+    catch{toast('复制失败，请手动选中复制');}
+  });
   bind('mcpOk',close);
 };
 
@@ -337,7 +350,31 @@ async function viewPrefsPaint(){
     }
   }catch(_){}
 }
+async function platformAdapt(){
+  try{
+    if(!rawApi().platform_info)return;
+    const info=window._shijianPlat=await rawApi().platform_info();
+    if(!info)return;
+    if(typeof window._shijianFilterSettingTabs==='function'){
+      window._shijianFilterSettingTabs(info.platform||'');
+    }else{
+      const plat=String(info.platform||'').toLowerCase();
+      document.querySelectorAll('.settings-body[data-platform]').forEach(el=>{
+        const only=(el.getAttribute('data-platform')||'').toLowerCase();
+        el.hidden=Boolean(only&&plat&&only!==plat);
+      });
+    }
+    if(info.app_dir){
+      const sep=info.is_macos?'/':'\\';
+      document.querySelectorAll('.appdir-path').forEach(el=>{
+        const sub=el.getAttribute('data-sub')||'';
+        el.textContent=sub?(info.app_dir+sep+sub):info.app_dir;
+      });
+    }
+  }catch(_){}
+}
 window.addEventListener('pywebviewready',()=>{
+  platformAdapt();
   adminPaint();
   viewPrefsPaint();
   document.addEventListener('click',e=>{

@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -123,6 +124,8 @@ def _open_shared(path: str):
     这样即使 QQ 正持有该文件，也能读，且不阻塞它继续写。
     失败退回普通 open。
     """
+    if sys.platform != "win32":
+        return open(str(path), "rb")
     try:
         import ctypes
         import msvcrt
@@ -228,17 +231,33 @@ def ensure_work(db_path: str, work_path: Optional[str] = None,
 
 
 def open_work(work_path: str, key: str):
-    """以只读方式打开剥头副本。"""
+    """打开剥头副本（macOS 下允许为临时副本建立 WAL -shm，失败时自动退回无 WAL 主库）。"""
     from sqlcipher3 import dbapi2 as sc
 
-    conn = sc.connect(f"file:{work_path}?mode=ro", uri=True)
-    conn.execute("PRAGMA cipher_page_size = 4096")
-    conn.execute(f"PRAGMA key = '{key}'")
-    conn.execute("PRAGMA kdf_iter = 4000")
-    conn.execute("PRAGMA cipher_hmac_algorithm = HMAC_SHA1")
-    conn.execute("PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512")
-    conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
-    return conn
+    escaped = key.replace("'", "''")
+
+    def _try_open(use_ro: bool):
+        conn = sc.connect(f"file:{work_path}?mode=ro", uri=True) if use_ro else sc.connect(str(work_path))
+        conn.execute("PRAGMA cipher_page_size = 4096")
+        conn.execute(f"PRAGMA key = '{escaped}'")
+        conn.execute("PRAGMA kdf_iter = 4000")
+        conn.execute("PRAGMA cipher_hmac_algorithm = HMAC_SHA1")
+        conn.execute("PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512")
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        return conn
+
+    try:
+        return _try_open(use_ro=(sys.platform == "win32"))
+    except Exception:
+        # 临时副本的 WAL 可能与主库快照不一致，清理临时副本 WAL 后重试
+        for suffix in ("-wal", "-shm"):
+            p = Path(str(work_path) + suffix)
+            try:
+                if p.exists():
+                    p.unlink()
+            except OSError:
+                pass
+        return _try_open(use_ro=False)
 
 
 def _safe(conn, sql, args=(), default=None):

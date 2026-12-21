@@ -88,14 +88,9 @@ def ensure_decrypted(db_path: str, key: str,
             pass
 
     try:
-        from sqlcipher3 import dbapi2 as sc
-        conn = sc.connect(f"file:{work}?mode=ro", uri=True)
-        conn.execute("PRAGMA cipher_page_size = 4096")
-        conn.execute(f"PRAGMA key = '{key}'")
-        conn.execute("PRAGMA kdf_iter = 4000")
-        conn.execute("PRAGMA cipher_hmac_algorithm = HMAC_SHA1")
-        conn.execute("PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512")
-        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        from .chats import open_work
+        conn = open_work(str(work), key)
+        conn.close()
         return str(work)
     except Exception:                                         # noqa: BLE001
         return None
@@ -115,13 +110,8 @@ def load(db_path: str, key: str,
 
     names: dict[str, dict] = {}
     try:
-        from sqlcipher3 import dbapi2 as sc
-        conn = sc.connect(f"file:{work}?mode=ro", uri=True)
-        conn.execute("PRAGMA cipher_page_size = 4096")
-        conn.execute("PRAGMA key = '" + key + "'")
-        conn.execute("PRAGMA kdf_iter = 4000")
-        conn.execute("PRAGMA cipher_hmac_algorithm = HMAC_SHA1")
-        conn.execute("PRAGMA cipher_kdf_algorithm = PBKDF2_HMAC_SHA512")
+        from .chats import open_work
+        conn = open_work(work, key)
 
         cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(profile_info_v6)")}
         if F_QQ not in cols:

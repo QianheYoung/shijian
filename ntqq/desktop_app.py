@@ -244,6 +244,8 @@ class Desktop(RuntimeSettings):
 
     def bring_to_front(self):
         """把主窗口提到最前（取消时用，保证用户看到结果）。"""
+        if sys.platform != "win32":
+            return False
         try:
             import ctypes
             from ctypes import wintypes
@@ -307,6 +309,30 @@ class Desktop(RuntimeSettings):
                                     if self._cancel.is_set() else None)
         return r
 
+    # ── 平台信息（供前端动态适配 macOS / Windows 文案与 MCP 配置）──
+    def platform_info(self):
+        import platform as _plat
+        from .appdirs import app_dir
+        is_mac = sys.platform == "darwin"
+        arch = _plat.machine() or "x64"
+        label = f"macOS ({arch})" if is_mac else "Windows x64"
+        root = Path(getattr(sys, "_MEIPASS", ROOT))
+        if getattr(sys, "frozen", False):
+            cmd, args = str(Path(sys.executable)), ["--mcp"]
+        elif sys.platform == "win32":
+            cmd, args = str(root / "dist" / "Shijian-Plus.exe"), ["--mcp"]
+        else:
+            cmd, args = str(Path(sys.executable)), [str(root / "desktop_main.py"), "--mcp"]
+        return {
+            "platform": sys.platform,
+            "is_macos": is_mac,
+            "arch": arch,
+            "label": label,
+            "app_dir": str(app_dir()),
+            "mcp_command": cmd,
+            "mcp_args": args,
+        }
+
     # ── 权限 ────────────────────────────────────────
     def elevated(self):
         return bool(win.is_admin())
@@ -320,6 +346,8 @@ class Desktop(RuntimeSettings):
         """
         if win.is_admin():
             return {"ok": True, "already": True, "restarted": False}
+        if sys.platform != "win32":
+            return {"ok": False, "error": "macOS 下无需通过 UAC 提权重启。"}
         if self._window is None:
             # 无界面进程（API / MCP）里重启自己没意义，别弹 UAC
             return {"ok": False,
@@ -562,10 +590,17 @@ class Desktop(RuntimeSettings):
         if not ai_doc.is_file() and doc_src:
             ai_doc = doc_src      # 复制失败就退回源路径
 
-        # 3. 当前 exe 的真实路径（每台机器不一样，运行时取）
+        # 3. 当前程序入口的真实路径（每台机器不一样，运行时取）
         plus = desktop_ui.has_plus(UI)
-        exe = Path(sys.executable) if getattr(sys, "frozen", False) else \
-            (root / "dist" / "Shijian-Plus.exe")
+        if getattr(sys, "frozen", False):
+            exe = Path(sys.executable)
+            mcp_args = ["--mcp"]
+        elif sys.platform == "win32":
+            exe = root / "dist" / "Shijian-Plus.exe"
+            mcp_args = ["--mcp"]
+        else:
+            exe = Path(sys.executable)
+            mcp_args = [str(root / "desktop_main.py"), "--mcp"]
 
         lines = [
             f"本机有一个「拾笺{' Plus' if plus else ''}」(Shijian) 应用正在运行，"
@@ -587,11 +622,14 @@ class Desktop(RuntimeSettings):
             f"       POST /settings / POST /action → 改任何设置、做任何操作",
         ]
         if plus:
+            wx_tip = ("微信 4.x（需要微信已登录或已缓存密钥）："
+                      if sys.platform == "darwin"
+                      else "微信 4.x（需要微信已登录，并以管理员身份运行）：")
             lines += [
                 "",
-                "微信 4.x（需要微信已登录，并以管理员身份运行）：",
+                wx_tip,
                 f"  GET  /wx/accounts → 账号 / db_storage",
-                f"  POST /wx/open {{db_dir?}} → 扫描 Config.Cipher、解密、建索引",
+                f"  POST /wx/open {{db_dir?}} → 解密、建索引",
                 f"  GET  /wx/chats → 微信会话",
                 f"  GET  /wx/messages?conv=&q=&cursor= → 消息 / 搜索",
                 f"  POST /wx/export {{conv, fmt, out}} → 导出 jsonl/csv/txt/html",
@@ -599,9 +637,8 @@ class Desktop(RuntimeSettings):
             ]
         lines += [
             "",
-            "MCP（AI 客户端可直接接入，把 command 换成上面那个程序位置）：",
-            f'  {{"mcpServers":{{"shijian":{{"command":"{exe}",'
-            f'"args":["--mcp"]}}}}}}',
+            "MCP（AI 客户端可直接接入）：",
+            "  " + json.dumps({"mcpServers": {"shijian": {"command": str(exe), "args": mcp_args}}}, ensure_ascii=False),
             "",
             "MCP 工具：sources / open / chats / search / messages / export / "
             "qq_status / qq_groups / qq_key / pictures / job / settings / "
@@ -741,6 +778,9 @@ class Desktop(RuntimeSettings):
     def wx_open(self, db_dir=None):
         return self._wx4().open(db_dir)
 
+    def wx_sync(self, db_dir=None, force=False, allow_default=False):
+        return self._wx4().sync_incremental(db_dir, force=bool(force), allow_default=bool(allow_default))
+
     def wx_chats(self):
         return self._wx4().chats()
 
@@ -776,6 +816,14 @@ class Desktop(RuntimeSettings):
     # ── 直连模式：自写加载器 + 管道 ──
     def qq_status(self):
         """直连模式状态：native 文件、QQ 进程、是否已连接。"""
+        if sys.platform == "darwin":
+            return {
+                "ok": False,
+                "platform": "darwin",
+                "attached": False,
+                "qq_pids": [p["pid"] for p in win.instances()],
+                "error": "macOS 暂不支持 Windows DLL 直连；请使用协议端（NapCat/LLOneBot）、本地密钥缓存或打开已导出档案。",
+            }
         from . import qqclient, qqhook
         info = qqclient.describe()
         try:
@@ -929,6 +977,9 @@ class Desktop(RuntimeSettings):
         return self.detect()
 
     def launch_qq(self):
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-a", "QQ"])
+            return True
         exe = win.qq_path()
         if not exe:
             sel = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("QQ 客户端 (*.exe)",))
@@ -1030,10 +1081,10 @@ class Desktop(RuntimeSettings):
                 else:
                     cmd = [sys.executable, str(ROOT / "desktop_main.py"),
                            "--fts", str(index_path)]
-                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                self._fts_proc = subprocess.Popen(
-                    cmd, creationflags=flags,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                popen_kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+                if sys.platform == "win32":
+                    popen_kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                self._fts_proc = subprocess.Popen(cmd, **popen_kw)
                 code = self._fts_proc.wait()
                 if self._cancel.is_set():
                     self._set_status("已停止（全文索引没建完，搜索会慢一些）")
@@ -1357,68 +1408,86 @@ class Desktop(RuntimeSettings):
 
                 self._set_status(f"正在从 QQ {state['account'] or ''} 进程读取密钥…")
 
-                # ── 直连：连接 + OIDB 3294（唯一路径，秒级）──
-                # 每次重新建立连接，避免复用上一步留下的死连接
-                direct = None
-                direct_err = ""
-                try:
-                    from . import qqclient
-                    # 丢弃旧客户端，强制新建（管道只能连一次）
-                    with self._qq_lock:
-                        if self._qq is not None:
-                            try:
-                                self._qq.close()
-                            except Exception:                 # noqa: BLE001
-                                pass
-                            self._qq = None
-                        self._qq = qqclient.QQClient(verbose=False)
-
-                        self._set_status("正在连接 QQ…")
-                        a = self._qq.attach(reset=True)
-                    if not a.get("ok"):
-                        direct_err = str(a.get("error") or "附加失败")
-                        _keylog(f"attach 失败: {direct_err}  "
-                                f"inject={a.get('inject', {}).get('error')}  "
-                                f"connect={a.get('connect', {}).get('error')}")
-                    else:
-                        self._set_status("正在向 QQ 请求数据库密钥…")
-                        kr = self._qq.db_key(str(path))
-                        if kr.get("ok") and kr.get("db_key"):
-                            direct = kr["db_key"]
-                            self._set_status(
-                                f"已从 QQ {self._qq.account_uin} 取得密钥")
-                        else:
-                            direct_err = (f"请求失败 err={kr.get('error_code')} "
-                                          f"{kr.get('error') or ''}")
-                            _keylog(f"db_key 失败: {direct_err}")
-                except Exception as exc:                      # noqa: BLE001
+                # ── macOS 路径：优先查本地缓存 / SHIJIAN_QQ_KEY，未命中则回退协议端（keyauto）──
+                if sys.platform == "darwin":
                     direct = None
-                    direct_err = f"{type(exc).__name__}: {exc}"
-                    _keylog(f"直连异常: {direct_err}")
-                    import traceback
-                    _keylog(traceback.format_exc()[-800:])
+                    try:
+                        from . import keyscan
+                        salt = keyscan.read_salt(str(path))
+                        work = keyscan.prepare_work(str(path))
+                        direct = keyscan._load_cached_qq_key(salt, keyscan.make_verifier(work))
+                    except Exception as exc:                  # noqa: BLE001
+                        _keylog(f"macOS 缓存校验跳过: {exc}")
+                    if direct:
+                        self._session_keys[fingerprint] = direct
+                        self._check()
+                        picked = self._offer_chats(path, direct)
+                        if picked is not None:
+                            return picked
+                    # 未命中缓存时继续往下走协议端（keyauto）发现流程
+                else:
+                    # ── Windows 直连：连接 + OIDB 3294（唯一路径，秒级）──
+                    # 每次重新建立连接，避免复用上一步留下的死连接
+                    direct = None
+                    direct_err = ""
+                    try:
+                        from . import qqclient
+                        # 丢弃旧客户端，强制新建（管道只能连一次）
+                        with self._qq_lock:
+                            if self._qq is not None:
+                                try:
+                                    self._qq.close()
+                                except Exception:             # noqa: BLE001
+                                    pass
+                                self._qq = None
+                            self._qq = qqclient.QQClient(verbose=False)
 
-                _keylog(f"直连结果 direct={bool(direct)} err={direct_err}")
+                            self._set_status("正在连接 QQ…")
+                            a = self._qq.attach(reset=True)
+                        if not a.get("ok"):
+                            direct_err = str(a.get("error") or "附加失败")
+                            _keylog(f"attach 失败: {direct_err}  "
+                                    f"inject={a.get('inject', {}).get('error')}  "
+                                    f"connect={a.get('connect', {}).get('error')}")
+                        else:
+                            self._set_status("正在向 QQ 请求数据库密钥…")
+                            kr = self._qq.db_key(str(path))
+                            if kr.get("ok") and kr.get("db_key"):
+                                direct = kr["db_key"]
+                                self._set_status(
+                                    f"已从 QQ {self._qq.account_uin} 取得密钥")
+                            else:
+                                direct_err = (f"请求失败 err={kr.get('error_code')} "
+                                              f"{kr.get('error') or ''}")
+                                _keylog(f"db_key 失败: {direct_err}")
+                    except Exception as exc:                  # noqa: BLE001
+                        direct = None
+                        direct_err = f"{type(exc).__name__}: {exc}"
+                        _keylog(f"直连异常: {direct_err}")
+                        import traceback
+                        _keylog(traceback.format_exc()[-800:])
 
-                # 直连是唯一路径：失败就明确报错
-                if not direct:
-                    return {
-                        "step": "connect",
-                        "reason": (f"无法从 QQ 取得密钥：{direct_err}\n\n"
-                                   "请确认：\n"
-                                   "· QQ 已启动并登录\n"
-                                   "· 本程序与 QQ 权限一致（不需要管理员）\n"
-                                   "· 详细日志见系统临时目录下的 shijian_key.log"),
-                        "account": state["account"],
-                        "accounts": self.accounts(),
-                    }
-                if direct:
-                    self._session_keys[fingerprint] = direct
-                    self._check()
-                    # 拿到密钥后先列会话让用户挑，而不是把 250 万条全读进来
-                    picked = self._offer_chats(path, direct)
-                    if picked is not None:
-                        return picked
+                    _keylog(f"直连结果 direct={bool(direct)} err={direct_err}")
+
+                    # 直连是唯一路径：失败就明确报错
+                    if not direct:
+                        return {
+                            "step": "connect",
+                            "reason": (f"无法从 QQ 取得密钥：{direct_err}\n\n"
+                                       "请确认：\n"
+                                       "· QQ 已启动并登录\n"
+                                       "· 本程序与 QQ 权限一致（不需要管理员）\n"
+                                       "· 详细日志见系统临时目录下的 shijian_key.log"),
+                            "account": state["account"],
+                            "accounts": self.accounts(),
+                        }
+                    if direct:
+                        self._session_keys[fingerprint] = direct
+                        self._check()
+                        # 拿到密钥后先列会话让用户挑，而不是把 250 万条全读进来
+                        picked = self._offer_chats(path, direct)
+                        if picked is not None:
+                            return picked
 
             if port:
                 gw = Gateway(port, token)
@@ -1825,6 +1894,8 @@ def run():
         except Exception:                                     # noqa: BLE001
             pass
         def restrict_navigation():
+            if sys.platform != "win32":
+                return
             view = window.native.webview
             view.AllowExternalDrop = False
             def local_only(sender, event):
@@ -1834,8 +1905,12 @@ def run():
         window.events.before_show += restrict_navigation
         window.events.closing += lambda: api.cancel()
         try:
-            webview.start(gui="edgechromium", private_mode=True,
-                          storage_path=str(Path(tmp) / "webview"),
-                          icon=str(UI / "app.ico"))
+            if sys.platform == "win32":
+                webview.start(gui="edgechromium", private_mode=True,
+                              storage_path=str(Path(tmp) / "webview"),
+                              icon=str(UI / "app.ico"))
+            else:
+                webview.start(private_mode=True,
+                              storage_path=str(Path(tmp) / "webview"))
         finally:
             api._shutdown()

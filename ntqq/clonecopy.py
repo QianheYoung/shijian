@@ -29,10 +29,15 @@
 from __future__ import annotations
 
 import ctypes
-import ctypes.wintypes as wt
 import os
 import struct
+import subprocess
 import sys
+
+if sys.platform == "win32":
+    import ctypes.wintypes as wt
+else:
+    wt = None
 
 CTL_CODE = lambda dev, func, method, access: (dev << 16) | (access << 14) | (func << 2) | method
 
@@ -46,24 +51,26 @@ FILE_ATTRIBUTE_NORMAL = 0x80
 
 DUPLICATE_EXTENTS_DATA_EX = 0x1
 
-k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+if sys.platform == "win32":
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
+    class DUPLICATE_EXTENTS_DATA(ctypes.Structure):
+        _fields_ = [
+            ("FileHandle", wt.HANDLE),
+            ("SourceFileOffset", ctypes.c_longlong),
+            ("TargetFileOffset", ctypes.c_longlong),
+            ("ByteCount", ctypes.c_longlong),
+        ]
 
-class DUPLICATE_EXTENTS_DATA(ctypes.Structure):
-    _fields_ = [
-        ("FileHandle", wt.HANDLE),
-        ("SourceFileOffset", ctypes.c_longlong),
-        ("TargetFileOffset", ctypes.c_longlong),
-        ("ByteCount", ctypes.c_longlong),
-    ]
-
-
-k32.CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID,
-                            wt.DWORD, wt.DWORD, wt.HANDLE]
-k32.CreateFileW.restype = wt.HANDLE
-k32.DeviceIoControl.argtypes = [wt.HANDLE, wt.DWORD, wt.LPVOID, wt.DWORD,
-                                wt.LPVOID, wt.DWORD, ctypes.POINTER(wt.DWORD), wt.LPVOID]
-k32.DeviceIoControl.restype = wt.BOOL
+    k32.CreateFileW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID,
+                                wt.DWORD, wt.DWORD, wt.HANDLE]
+    k32.CreateFileW.restype = wt.HANDLE
+    k32.DeviceIoControl.argtypes = [wt.HANDLE, wt.DWORD, wt.LPVOID, wt.DWORD,
+                                    wt.LPVOID, wt.DWORD, ctypes.POINTER(wt.DWORD), wt.LPVOID]
+    k32.DeviceIoControl.restype = wt.BOOL
+else:
+    k32 = None
+    DUPLICATE_EXTENTS_DATA = None
 
 
 def _open(path, write=False):
@@ -109,6 +116,13 @@ def block_clone(src: str, dst: str, src_offset: int = 0,
     成功返回 True；不支持（非 NTFS / 跨卷 / 目标已存在）返回 False。
     """
     src, dst = str(src), str(dst)
+    if sys.platform == "darwin":
+        if src_offset == 0 and not os.path.exists(dst):
+            res = subprocess.run(["cp", "-c", src, dst], capture_output=True)
+            return res.returncode == 0
+        return False
+    if sys.platform != "win32":
+        return False
     size = os.path.getsize(src) - src_offset
     if size <= 0:
         return False

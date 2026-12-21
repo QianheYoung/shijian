@@ -50,23 +50,33 @@ _HOT_FILES = (
     "nt_qq/nt_db/misc.db-wal",
     "nt_qq/nt_db/profile_info.db-wal",
     "nt_qq/nt_data/OnlineStatus",
+    "nt_db/nt_msg.db-wal",
+    "nt_db/nt_msg.db",
+    "nt_db/guild_msg.db-wal",
+    "nt_db/misc.db-wal",
+    "nt_db/profile_info.db-wal",
+    "nt_data/OnlineStatus",
 )
 
 
 def _account_from_db(db_path: str) -> str:
-    """从 ...\\Tencent Files\\<uin>\\nt_qq\\nt_db\\nt_msg.db 提取 uin。"""
+    """从 .../<uin>/nt_qq/nt_db/nt_msg.db 或 .../nt_qq_<hash>/nt_db/nt_msg.db 提取账号标识。"""
     p = Path(db_path)
     for cand in list(p.parents)[:5]:
         if cand.name.isdecimal() and 5 <= len(cand.name) <= 12:
+            return cand.name
+        if cand.name.startswith("nt_qq_") and len(cand.name) > 6:
             return cand.name
     return ""
 
 
 def account_dir(db_path: str) -> Optional[str]:
-    """返回该库所属账号的根目录（<...>/<uin>）。"""
+    """返回该库所属账号的根目录（<...>/<uin> 或 <...>/nt_qq_<hash>）。"""
     p = Path(db_path)
     for cand in list(p.parents)[:5]:
         if cand.name.isdecimal() and 5 <= len(cand.name) <= 12:
+            return str(cand)
+        if cand.name.startswith("nt_qq_") and len(cand.name) > 6:
             return str(cand)
     return None
 

@@ -173,6 +173,28 @@ class ApiService:
     def wx_open(self, db_dir: str = "") -> dict:
         return self._d().wx_open(db_dir or None)
 
+    def wx_sync(self, db_dir: str = "", force: bool = False, allow_default: bool = True) -> dict:
+        return self._d().wx_sync(db_dir or None, force=bool(force), allow_default=bool(allow_default))
+
+    def qq_index_path(self):
+        d = self._d()
+        idx = getattr(d, "_index", None)
+        if idx:
+            p = Path(idx)
+            if p.is_file():
+                return p
+        return None
+
+    def wx_index_path(self):
+        d = self._d()
+        wx = getattr(d, "_wx", None)
+        if wx is not None:
+            idx = getattr(wx, "_index", None)
+            if idx and Path(idx).is_file():
+                return Path(idx)
+        from . import ai_tools
+        return ai_tools.default_wx_index()
+
     def wx_chats(self) -> dict:
         return {"chats": self._d().wx_chats()}
 

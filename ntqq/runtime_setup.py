@@ -1,19 +1,25 @@
 """Verified, user-local Windows x64 runtimes for the desktop settings page."""
 import ctypes
-from ctypes import wintypes
 from dataclasses import dataclass
 import hashlib
-import msvcrt
 import os
 from pathlib import Path, PureWindowsPath
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import urllib.request
 import zipfile
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+    import msvcrt
+else:
+    wintypes = None
+    msvcrt = None
 
 
 @dataclass(frozen=True)
@@ -41,6 +47,18 @@ PACKAGES = {
 
 def system_runtime(executable):
     """Read the PATH executable's version resource without launching it."""
+    if sys.platform != "win32":
+        exe = executable[:-4] if executable.lower().endswith(".exe") else executable
+        path = shutil.which(exe) or (shutil.which("python3") if exe == "python" else None)
+        if not path:
+            return None
+        version = ""
+        try:
+            r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=3)
+            version = (r.stdout or r.stderr or "").strip()
+        except Exception:
+            pass
+        return {"path": str(path), "version": version}
     path = shutil.which(executable)
     if not path or "windowsapps" in (s.lower() for s in Path(path).parts):
         return None
@@ -212,7 +230,13 @@ class RuntimeManager:
     def open_folder(self, key):
         if key not in PACKAGES or not self._ready(key):
             raise ValueError("此环境尚未安装。")
-        os.startfile(self._folder(key))
+        folder = self._folder(key)
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(folder)])
+        elif sys.platform == "win32":
+            os.startfile(folder)
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])
 
 
 class RuntimeSettings:

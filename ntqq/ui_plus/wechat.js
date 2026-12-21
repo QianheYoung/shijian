@@ -5,6 +5,8 @@ const wxPlus = (() => {
   let detecting = false;
   let opening = false;
   let loaded = false;
+  let openedDb = '';
+  let syncGen = 0;
   let request = 0;
   let delay;
   let total = 0;
@@ -72,7 +74,7 @@ const wxPlus = (() => {
     if (active) {
       clearTimeout(delay);
       ++request;
-      loaded = false;
+      ++syncGen;
       showPicker(true);
       $('wxOpen').textContent = '正在读取…';
     } else {
@@ -83,6 +85,8 @@ const wxPlus = (() => {
 
   function opened(data) {
     loaded = true;
+    openedDb = (data && data.db_dir) || wxS.db || '';
+    ++syncGen;
     wxS.conv = wxS.chats[0]?.conv || '';
     wxS.items = [];
     $('wxFind').value = $('wxQ').value = '';
@@ -189,12 +193,36 @@ const wxPlus = (() => {
     delay = setTimeout(loadPage, 250);
   };
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey && e.key.toLowerCase() === 'f' && !$('modal').open && !$('wechat').hidden && !$('wxWorkspace').hidden) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !$('modal').open && !$('wechat').hidden && !$('wxWorkspace').hidden) {
       e.preventDefault();
       $('wxQ').focus();
       $('wxQ').select();
     }
   });
+  let syncing = false;
+  setInterval(async () => {
+    if (!loaded || !openedDb || opening || syncing || $('wechat').hidden || $('wxWorkspace').hidden) return;
+    if (!window.pywebview?.api?.wx_sync) return;
+    const myGen = syncGen;
+    const myDb = openedDb;
+    syncing = true;
+    try {
+      const r = await window.pywebview.api.wx_sync(myDb, false);
+      if (myGen !== syncGen || myDb !== openedDb || opening) return;
+      if (r && r.updated && r.added > 0) {
+        const latestChats = await window.pywebview.api.wx_chats();
+        if (myGen !== syncGen || myDb !== openedDb || opening) return;
+        wxS.chats = latestChats;
+        drawChats();
+        if (history.length === 1 && !$('wxQ').value.trim()) {
+          await loadPage();
+        }
+      }
+    } catch (_) {
+    } finally {
+      syncing = false;
+    }
+  }, 5000);
   bind('wxPrev', () => { if (history.length > 1) return loadPage(history.slice(0, -1)); });
   bind('wxNext', () => { if (next) return loadPage([...history, next]); });
   refreshButtons.forEach(b => bind(b.id, wxDetect));
