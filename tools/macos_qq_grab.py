@@ -75,11 +75,44 @@ def verify_and_cache(key_dir: Path) -> int:
     return 0
 
 
+def sync_sandbox_db_to_non_sandbox() -> None:
+    """
+    ad-hoc 签名的临时 QQ 副本没有 App Sandbox，会读写 ~/Library/Application Support/QQ/。
+    把沙盒里的真实 nt_msg.db 用 APFS cp -c 秒级克隆过去，临时副本登录时就会用真实 dbSalt 请求对应 dbKey。
+    """
+    home = Path.home()
+    sandbox_qq = home / "Library/Containers/com.tencent.qq/Data/Library/Application Support/QQ"
+    non_sandbox_qq = home / "Library/Application Support/QQ"
+    if not sandbox_qq.is_dir():
+        return
+    for acc_dir in sandbox_qq.iterdir():
+        if not acc_dir.is_dir() or not acc_dir.name.startswith("nt_qq_"):
+            continue
+        src_db = acc_dir / "nt_db" / "nt_msg.db"
+        if not src_db.is_file() or src_db.stat().st_size < 1024 * 1024:
+            continue
+        dst_dir = non_sandbox_qq / acc_dir.name / "nt_db"
+        dst_db = dst_dir / "nt_msg.db"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for suffix in ("", "-wal", "-shm"):
+            s = Path(str(src_db) + suffix)
+            d = Path(str(dst_db) + suffix)
+            if d.exists():
+                d.unlink()
+            if s.is_file():
+                res = subprocess.run(["cp", "-c", str(s), str(d)], capture_output=True)
+                if res.returncode != 0:
+                    shutil.copy2(s, d)
+        print(f"[*] 已将沙盒真实库克隆到非沙盒目录供取密钥: {acc_dir.name} ({src_db.stat().st_size // (1024*1024)} MB)", flush=True)
+
+
 def main() -> int:
     work_root = Path("/tmp/shijian-qq-grab")
     key_dir = work_root / "keys"
     app_copy = work_root / "QQ.app"
     key_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    sync_sandbox_db_to_non_sandbox()
 
     qq_app = find_qq_app()
     wrapper = qq_app / "Contents/Resources/app/wrapper.node"
