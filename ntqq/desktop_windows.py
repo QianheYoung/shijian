@@ -80,14 +80,22 @@ def find_stores(root_paths):
         candidates = [root / "nt_msg.db", root / "nt_db/nt_msg.db", root / "nt_qq/nt_db/nt_msg.db"]
         for parent in (root, root / "Tencent Files"):
             try:
-                candidates.extend(p / "nt_qq/nt_db/nt_msg.db" for p in parent.iterdir() if p.is_dir())
+                for p in parent.iterdir():
+                    if p.is_dir():
+                        candidates.append(p / "nt_qq/nt_db/nt_msg.db")
+                        candidates.append(p / "nt_db/nt_msg.db")
             except OSError:
                 pass
         for p in candidates:
             try:
                 if p.is_file():
                     p = p.resolve()
-                    account = p.parents[2].name if p.parent.name == "nt_db" and p.parent.parent.name == "nt_qq" else ""
+                    if p.parent.name == "nt_db" and p.parent.parent.name == "nt_qq":
+                        account = p.parents[2].name
+                    elif p.parent.name == "nt_db" and p.parent.parent.name.startswith("nt_qq_"):
+                        account = p.parent.parent.name
+                    else:
+                        account = ""
                     found[str(p)] = {"path": str(p), "account": account, "size": p.stat().st_size}
             except OSError:
                 continue

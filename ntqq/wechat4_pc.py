@@ -408,7 +408,36 @@ def scan_keys(db_dir: str,
         regions = list(mem.regions())
         found: dict[str, str] = dict(cached)
         needle_addrs = set()
+        # 准备每个 salt 的二进制和 ASCII hex 形态，用于邻域扫描
+        salt_bins = {bytes.fromhex(sh): sh for sh in salt_pages}
+        hex64_re = re.compile(rb"[0-9a-fA-F]{64}")
+
+        def _check_window(chunk: bytes, hit_pos: int, target_sh: str) -> None:
+            if target_sh in found:
+                return
+            page1 = salt_pages[target_sh]
+            lo = max(0, hit_pos - 2048)
+            hi = min(len(chunk), hit_pos + 2048)
+            win_buf = chunk[lo:hi]
+            # 1) 优先检查窗口内 64 位 hex 字符串
+            for m in hex64_re.finditer(win_buf):
+                k_hex = m.group(0).decode("ascii").lower()
+                raw = bytes.fromhex(k_hex)
+                if len(set(raw)) >= 12 and _verify(raw, page1):
+                    found[target_sh] = k_hex
+                    return
+            # 2) 检查窗口内 8 字节对齐的 32 字节原始 enc_key（SQLCipher codec_ctx 常见布局）
+            for off in range(0, len(win_buf) - KEY_SZ + 1, 8):
+                raw = win_buf[off:off + KEY_SZ]
+                if len(set(raw)) >= 16 and _verify(raw, page1):
+                    found[target_sh] = raw.hex()
+                    return
+
         for base, size in regions:
+            if len(found) >= len(salt_pages):
+                break
+            if stop and stop():
+                break
             off = 0
             while off < size:
                 chunk = mem.read(base + off, min(2 << 20, size - off))
@@ -418,7 +447,7 @@ def scan_keys(db_dir: str,
                 while pos >= 0:
                     needle_addrs.add(base + off + pos)
                     pos = chunk.find(CONFIG_NEEDLE, pos + 1)
-                # 通用兜底：直接匹配内存中明文 x'<64hex><32hex>' 密钥字面量
+                # 通用兜底 1：直接匹配内存中明文 x'<64hex><32hex>' 密钥字面量
                 for m in LITERAL_RE.finditer(chunk):
                     run = m.group(1).decode("ascii").lower()
                     if len(run) >= 64:
@@ -427,6 +456,14 @@ def scan_keys(db_dir: str,
                         if salt_hex and salt_hex in salt_pages and salt_hex not in found:
                             if _verify(bytes.fromhex(key_hex), salt_pages[salt_hex]):
                                 found[salt_hex] = key_hex
+                # 通用兜底 2：按 salt 命中点邻域扫描 64hex / 32B 原始 enc_key
+                for s_bin, sh in salt_bins.items():
+                    if sh in found:
+                        continue
+                    sp = chunk.find(s_bin)
+                    while sp >= 0 and sh not in found:
+                        _check_window(chunk, sp, sh)
+                        sp = chunk.find(s_bin, sp + 1)
                 off += len(chunk)
         if len(found) < len(salt_pages) and needle_addrs:
             patterns = [struct.pack("<Q", a) + struct.pack("<Q", len(CONFIG_NEEDLE))
