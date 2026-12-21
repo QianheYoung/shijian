@@ -315,7 +315,8 @@ def prepare_work(db_path: str, work_db: Optional[str] = None) -> str:
     """剥头生成验证用副本（保留 WAL）。"""
     if work_db is None:
         work_db = os.path.join(os.path.dirname(os.path.abspath(db_path)), ".nt_msg_work.db")
-    if os.path.exists(work_db) and os.path.getsize(work_db) > 0:
+    expected_size = os.path.getsize(db_path) - 1024
+    if os.path.exists(work_db) and os.path.getsize(work_db) == expected_size:
         return work_db
 
     size = os.path.getsize(db_path) - 1024
