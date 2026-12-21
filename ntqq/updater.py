@@ -22,7 +22,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Optional
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.3"
 DEFAULT_REPO = "QianheYoung/shijian"
 
 
