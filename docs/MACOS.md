@@ -19,6 +19,7 @@ uv pip install --python .venv/bin/python -r requirements-macos.txt
   退出 QQ 后运行：
   ```bash
   .venv/bin/python tools/macos_qq_grab.py
+  # 如 QQ.app 不在 /Applications/QQ.app，可通过 --qq-app /path/to/QQ.app 指定
   ```
   在弹出的临时 QQ 窗口登录一次即可自动校验并缓存 `dbKey`（`~/Library/Application Support/Shijian/qq/keys.json`）。
 
@@ -41,17 +42,23 @@ uv pip install --python .venv/bin/python -r requirements-macos.txt
   {
     "mcpServers": {
       "shijian": {
-        "command": "/Users/qianhe666/.gemini/antigravity/scratch/shijian/.venv/bin/python",
-        "args": [
-          "/Users/qianhe666/.gemini/antigravity/scratch/shijian/desktop_main.py",
-          "--mcp"
-        ]
+        "command": "/Applications/Shijian.app/Contents/MacOS/Shijian",
+        "args": ["--mcp"]
       }
     }
   }
   ```
+  （源码运行时，将 `command` 替换为 `/path/to/shijian/.venv/bin/python`，`args` 设为 `["/path/to/shijian/desktop_main.py", "--mcp"]`。）
 
-## 4. 新增 AI 增强 MCP 工具（共 27 个工具）
+## 4. 构建 macOS `.app` 应用包
+
+```bash
+./build-macos.sh
+```
+
+构建完成后生成 `dist-macos/Shijian.app`（独立原生应用，可直接拖入 `/Applications`）。首次打开如遇未公证提示，可在终端执行 `xattr -cr /Applications/Shijian.app` 或在「系统设置 → 隐私与安全性」中点击「仍要打开」。
+
+## 5. 新增 AI 增强 MCP 工具（共 27 个工具）
 
 在原版 22 个工具基础上，针对 AI 检索与总结场景新增了 5 个高频工具，并让 `shijian_qq_groups` 支持 macOS 本地离线读取：
 
@@ -60,4 +67,8 @@ uv pip install --python .venv/bin/python -r requirements-macos.txt
 - `shijian_context`：按时间点展开某条命中消息前后的完整对话上下文（`before`/`after`）
 - `shijian_recent`：拉取最近 N 小时（默认 24h）的跨平台聊天动态，适合日报与群聊总结
 - `shijian_stats`：统计全库或单会话的消息总数、活跃天数、Top 发言人与消息类型分布
+
+## 致谢
+
+- macOS QQ（NTQQ）免关 SIP 的 Mach-O 定位与临时副本 LLDB 捕获辅助模块（`tools/macos_qq_helper/`）改编自开源项目 [qqnt-export-macos](https://github.com/jielosc/qqnt-export-macos)（GPL-3.0）。
 

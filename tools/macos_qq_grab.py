@@ -19,27 +19,36 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-QQNT_REF = ROOT.parent / "qqnt-export-macos" / "src"
-for p in (str(ROOT), str(QQNT_REF)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from ntqq import desktop_windows as win
 from ntqq import keyscan
-from qqnt_export_macos.appcopy import prepare_app
-from qqnt_export_macos.macho import locate_key_function
+from tools.macos_qq_helper.appcopy import prepare_app
+from tools.macos_qq_helper.macho import locate_key_function
 
 
-def find_qq_app() -> Path:
-    candidates = [
-        Path("/Volumes/Macout/Applications/QQ.app"),
+def find_qq_app(explicit: str = "") -> Path:
+    candidates: list[Path] = []
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    env_app = (os.environ.get("SHIJIAN_QQ_APP") or "").strip()
+    if env_app:
+        candidates.append(Path(env_app).expanduser())
+    candidates.extend([
         Path("/Applications/QQ.app"),
         Path.home() / "Applications/QQ.app",
-    ]
+    ])
     for c in candidates:
-        if c.is_dir() and (c / "Contents/Resources/app/wrapper.node").is_file():
-            return c
-    raise FileNotFoundError("未找到 QQ.app（或其中缺少 wrapper.node）")
+        try:
+            resolved = c.resolve()
+        except OSError:
+            resolved = c
+        if resolved.is_dir() and (resolved / "Contents/Resources/app/wrapper.node").is_file():
+            return resolved
+    raise FileNotFoundError(
+        "未找到 QQ.app（或其中缺少 wrapper.node）。可通过 --qq-app /path/to/QQ.app 或环境变量 SHIJIAN_QQ_APP 指定路径。"
+    )
 
 
 def verify_and_cache(key_dir: Path) -> int:
@@ -107,6 +116,11 @@ def sync_sandbox_db_to_non_sandbox() -> None:
 
 
 def main() -> int:
+    import argparse
+    parser = argparse.ArgumentParser(description="macOS QQ (NTQQ) 免关 SIP 获取 dbKey 并写入本地缓存")
+    parser.add_argument("--qq-app", default="", help="手动指定 QQ.app 路径（默认自动查找 /Applications/QQ.app）")
+    args = parser.parse_args()
+
     work_root = Path("/tmp/shijian-qq-grab")
     key_dir = work_root / "keys"
     app_copy = work_root / "QQ.app"
@@ -114,7 +128,7 @@ def main() -> int:
 
     sync_sandbox_db_to_non_sandbox()
 
-    qq_app = find_qq_app()
+    qq_app = find_qq_app(args.qq_app)
     wrapper = qq_app / "Contents/Resources/app/wrapper.node"
     loc = locate_key_function(wrapper)
     va_hex = hex(loc.function_va)
@@ -126,7 +140,7 @@ def main() -> int:
     else:
         print(f"[2/4] 复用已有临时副本: {app_copy}", flush=True)
 
-    lldb_script = QQNT_REF / "qqnt_export_macos" / "lldb_capture.py"
+    lldb_script = Path(__file__).resolve().parent / "macos_qq_helper" / "lldb_capture.py"
     qq_bin = app_copy / "Contents/MacOS/QQ"
     env = os.environ.copy()
     env["QQNT_KEY_DIR"] = str(key_dir)
