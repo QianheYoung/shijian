@@ -48,6 +48,24 @@ codesign --verify --deep --strict "$APP_PATH"
 APP_BIN="$APP_PATH/Contents/MacOS/Shijian"
 "$APP_BIN" --self-test
 printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1.0"}}}\n' | "$APP_BIN" --mcp | grep -q '"serverInfo"'
+
+ARCH="$(uname -m)"
+DMG_NAME="Shijian-macOS-${ARCH}.dmg"
+DMG_PATH="$DIST_DIR/$DMG_NAME"
+DMG_STAGE="$WORK_DIR/dmg-staging"
+
+echo "=== [5/5] 生成 DMG 分发镜像与 SHA-256 校验 ==="
+rm -rf "$DMG_STAGE" "$DMG_PATH"
+mkdir -p "$DMG_STAGE"
+cp -R "$APP_PATH" "$DMG_STAGE/Shijian.app"
+ln -s /Applications "$DMG_STAGE/Applications"
+hdiutil create -volname "Shijian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+rm -rf "$DMG_STAGE"
+
+(cd "$DIST_DIR" && shasum -a 256 "$DMG_NAME" > SHA256SUMS-macos.txt)
+
 echo "打包与冒烟验证全部通过！"
 echo "应用位置: $APP_PATH"
-du -sh "$APP_PATH"
+echo "镜像位置: $DMG_PATH"
+cat "$DIST_DIR/SHA256SUMS-macos.txt"
+du -sh "$APP_PATH" "$DMG_PATH"
