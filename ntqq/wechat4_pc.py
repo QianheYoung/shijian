@@ -336,23 +336,64 @@ def _key_cache_path() -> Path:
 
 def _load_cached_keys(salt_pages: dict[str, bytes]) -> dict[str, str]:
     """从本地缓存或环境变量 SHIJIAN_WECHAT_KEY 中验证可用密钥（无需读进程内存）。"""
-    candidates: list[str] = []
+    exact_map: dict[str, str] = {}
+    master_candidates: list[str] = []
+    other_candidates: list[str] = []
+
     env_key = (os.environ.get("SHIJIAN_WECHAT_KEY") or "").strip().lower().removeprefix("0x")
     if len(env_key) == 64:
-        candidates.append(env_key)
+        master_candidates.append(env_key)
+
     cache_file = _key_cache_path()
     if cache_file.is_file():
         try:
             data = json.loads(cache_file.read_text("utf-8"))
             if isinstance(data, dict):
-                for v in data.values():
+                for k_name, v in data.items():
                     k = str(v).strip().lower().removeprefix("0x")
-                    if len(k) == 64:
-                        candidates.append(k)
+                    if len(k) != 64:
+                        continue
+                    if k_name == "_account_master_key":
+                        master_candidates.append(k)
+                    elif len(k_name) == 32:
+                        exact_map[k_name.lower()] = k
+                    else:
+                        other_candidates.append(k)
         except Exception:
             pass
+
     found: dict[str, str] = {}
-    for key_hex in dict.fromkeys(candidates):
+    # 1) 按 salt 精确命中（O(N)，毫秒级）
+    for sh, page1 in salt_pages.items():
+        k_hex = exact_map.get(sh.lower())
+        if not k_hex:
+            continue
+        try:
+            raw = bytes.fromhex(k_hex)
+        except ValueError:
+            continue
+        if _verify(raw, page1):
+            found[sh] = k_hex
+
+    if len(found) >= len(salt_pages):
+        return found
+
+    # 2) 对尚未命中的 salt，先试直接 enc_key 校验（无 PBKDF2 开销）
+    for key_hex in dict.fromkeys(master_candidates + other_candidates):
+        try:
+            raw = bytes.fromhex(key_hex)
+        except ValueError:
+            continue
+        for sh, page1 in salt_pages.items():
+            if sh not in found and _verify(raw, page1):
+                found[sh] = key_hex
+
+    if len(found) >= len(salt_pages):
+        return found
+
+    # 3) 仅对仍未命中的新库，使用账号主密钥做 PBKDF2-HMAC-SHA512 (256000 轮) 派生并回写缓存
+    newly_derived: dict[str, str] = {}
+    for key_hex in dict.fromkeys(master_candidates):
         try:
             raw = bytes.fromhex(key_hex)
         except ValueError:
@@ -360,13 +401,12 @@ def _load_cached_keys(salt_pages: dict[str, bytes]) -> dict[str, str]:
         for sh, page1 in salt_pages.items():
             if sh in found:
                 continue
-            if _verify(raw, page1):
-                found[sh] = key_hex
-            else:
-                # 兼容 macOS 微信 4.x 账号主密钥：通过 PBKDF2-HMAC-SHA512 (256000 轮) 派生单库 enc_key
-                derived = hashlib.pbkdf2_hmac("sha512", raw, page1[:SALT_SZ], 256000, dklen=KEY_SZ)
-                if _verify(derived, page1):
-                    found[sh] = derived.hex()
+            derived = hashlib.pbkdf2_hmac("sha512", raw, page1[:SALT_SZ], 256000, dklen=KEY_SZ)
+            if _verify(derived, page1):
+                found[sh] = derived.hex()
+                newly_derived[sh] = derived.hex()
+    if newly_derived:
+        _save_cached_keys(newly_derived)
     return found
 
 

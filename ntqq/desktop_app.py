@@ -566,10 +566,17 @@ class Desktop(RuntimeSettings):
         if not ai_doc.is_file() and doc_src:
             ai_doc = doc_src      # 复制失败就退回源路径
 
-        # 3. 当前 exe 的真实路径（每台机器不一样，运行时取）
+        # 3. 当前程序入口的真实路径（每台机器不一样，运行时取）
         plus = desktop_ui.has_plus(UI)
-        exe = Path(sys.executable) if getattr(sys, "frozen", False) else \
-            (root / "dist" / "Shijian-Plus.exe")
+        if getattr(sys, "frozen", False):
+            exe = Path(sys.executable)
+            mcp_args = ["--mcp"]
+        elif sys.platform == "win32":
+            exe = root / "dist" / "Shijian-Plus.exe"
+            mcp_args = ["--mcp"]
+        else:
+            exe = Path(sys.executable)
+            mcp_args = [str(root / "desktop_main.py"), "--mcp"]
 
         lines = [
             f"本机有一个「拾笺{' Plus' if plus else ''}」(Shijian) 应用正在运行，"
@@ -603,9 +610,8 @@ class Desktop(RuntimeSettings):
             ]
         lines += [
             "",
-            "MCP（AI 客户端可直接接入，把 command 换成上面那个程序位置）：",
-            f'  {{"mcpServers":{{"shijian":{{"command":"{exe}",'
-            f'"args":["--mcp"]}}}}}}',
+            "MCP（AI 客户端可直接接入）：",
+            "  " + json.dumps({"mcpServers": {"shijian": {"command": str(exe), "args": mcp_args}}}, ensure_ascii=False),
             "",
             "MCP 工具：sources / open / chats / search / messages / export / "
             "qq_status / qq_groups / qq_key / pictures / job / settings / "
@@ -780,6 +786,14 @@ class Desktop(RuntimeSettings):
     # ── 直连模式：自写加载器 + 管道 ──
     def qq_status(self):
         """直连模式状态：native 文件、QQ 进程、是否已连接。"""
+        if sys.platform == "darwin":
+            return {
+                "ok": False,
+                "platform": "darwin",
+                "attached": False,
+                "qq_pids": [p["pid"] for p in win.instances()],
+                "error": "macOS 暂不支持 Windows DLL 直连；请使用协议端（NapCat/LLOneBot）、本地密钥缓存或打开已导出档案。",
+            }
         from . import qqclient, qqhook
         info = qqclient.describe()
         try:
@@ -1361,68 +1375,86 @@ class Desktop(RuntimeSettings):
 
                 self._set_status(f"正在从 QQ {state['account'] or ''} 进程读取密钥…")
 
-                # ── 直连：连接 + OIDB 3294（唯一路径，秒级）──
-                # 每次重新建立连接，避免复用上一步留下的死连接
-                direct = None
-                direct_err = ""
-                try:
-                    from . import qqclient
-                    # 丢弃旧客户端，强制新建（管道只能连一次）
-                    with self._qq_lock:
-                        if self._qq is not None:
-                            try:
-                                self._qq.close()
-                            except Exception:                 # noqa: BLE001
-                                pass
-                            self._qq = None
-                        self._qq = qqclient.QQClient(verbose=False)
-
-                        self._set_status("正在连接 QQ…")
-                        a = self._qq.attach(reset=True)
-                    if not a.get("ok"):
-                        direct_err = str(a.get("error") or "附加失败")
-                        _keylog(f"attach 失败: {direct_err}  "
-                                f"inject={a.get('inject', {}).get('error')}  "
-                                f"connect={a.get('connect', {}).get('error')}")
-                    else:
-                        self._set_status("正在向 QQ 请求数据库密钥…")
-                        kr = self._qq.db_key(str(path))
-                        if kr.get("ok") and kr.get("db_key"):
-                            direct = kr["db_key"]
-                            self._set_status(
-                                f"已从 QQ {self._qq.account_uin} 取得密钥")
-                        else:
-                            direct_err = (f"请求失败 err={kr.get('error_code')} "
-                                          f"{kr.get('error') or ''}")
-                            _keylog(f"db_key 失败: {direct_err}")
-                except Exception as exc:                      # noqa: BLE001
+                # ── macOS 路径：优先查本地缓存 / SHIJIAN_QQ_KEY，未命中则回退协议端（keyauto）──
+                if sys.platform == "darwin":
                     direct = None
-                    direct_err = f"{type(exc).__name__}: {exc}"
-                    _keylog(f"直连异常: {direct_err}")
-                    import traceback
-                    _keylog(traceback.format_exc()[-800:])
+                    try:
+                        from . import keyscan
+                        salt = keyscan.read_salt(str(path))
+                        work = keyscan.prepare_work(str(path))
+                        direct = keyscan._load_cached_qq_key(salt, keyscan.make_verifier(work))
+                    except Exception as exc:                  # noqa: BLE001
+                        _keylog(f"macOS 缓存校验跳过: {exc}")
+                    if direct:
+                        self._session_keys[fingerprint] = direct
+                        self._check()
+                        picked = self._offer_chats(path, direct)
+                        if picked is not None:
+                            return picked
+                    # 未命中缓存时继续往下走协议端（keyauto）发现流程
+                else:
+                    # ── Windows 直连：连接 + OIDB 3294（唯一路径，秒级）──
+                    # 每次重新建立连接，避免复用上一步留下的死连接
+                    direct = None
+                    direct_err = ""
+                    try:
+                        from . import qqclient
+                        # 丢弃旧客户端，强制新建（管道只能连一次）
+                        with self._qq_lock:
+                            if self._qq is not None:
+                                try:
+                                    self._qq.close()
+                                except Exception:             # noqa: BLE001
+                                    pass
+                                self._qq = None
+                            self._qq = qqclient.QQClient(verbose=False)
 
-                _keylog(f"直连结果 direct={bool(direct)} err={direct_err}")
+                            self._set_status("正在连接 QQ…")
+                            a = self._qq.attach(reset=True)
+                        if not a.get("ok"):
+                            direct_err = str(a.get("error") or "附加失败")
+                            _keylog(f"attach 失败: {direct_err}  "
+                                    f"inject={a.get('inject', {}).get('error')}  "
+                                    f"connect={a.get('connect', {}).get('error')}")
+                        else:
+                            self._set_status("正在向 QQ 请求数据库密钥…")
+                            kr = self._qq.db_key(str(path))
+                            if kr.get("ok") and kr.get("db_key"):
+                                direct = kr["db_key"]
+                                self._set_status(
+                                    f"已从 QQ {self._qq.account_uin} 取得密钥")
+                            else:
+                                direct_err = (f"请求失败 err={kr.get('error_code')} "
+                                              f"{kr.get('error') or ''}")
+                                _keylog(f"db_key 失败: {direct_err}")
+                    except Exception as exc:                  # noqa: BLE001
+                        direct = None
+                        direct_err = f"{type(exc).__name__}: {exc}"
+                        _keylog(f"直连异常: {direct_err}")
+                        import traceback
+                        _keylog(traceback.format_exc()[-800:])
 
-                # 直连是唯一路径：失败就明确报错
-                if not direct:
-                    return {
-                        "step": "connect",
-                        "reason": (f"无法从 QQ 取得密钥：{direct_err}\n\n"
-                                   "请确认：\n"
-                                   "· QQ 已启动并登录\n"
-                                   "· 本程序与 QQ 权限一致（不需要管理员）\n"
-                                   "· 详细日志见系统临时目录下的 shijian_key.log"),
-                        "account": state["account"],
-                        "accounts": self.accounts(),
-                    }
-                if direct:
-                    self._session_keys[fingerprint] = direct
-                    self._check()
-                    # 拿到密钥后先列会话让用户挑，而不是把 250 万条全读进来
-                    picked = self._offer_chats(path, direct)
-                    if picked is not None:
-                        return picked
+                    _keylog(f"直连结果 direct={bool(direct)} err={direct_err}")
+
+                    # 直连是唯一路径：失败就明确报错
+                    if not direct:
+                        return {
+                            "step": "connect",
+                            "reason": (f"无法从 QQ 取得密钥：{direct_err}\n\n"
+                                       "请确认：\n"
+                                       "· QQ 已启动并登录\n"
+                                       "· 本程序与 QQ 权限一致（不需要管理员）\n"
+                                       "· 详细日志见系统临时目录下的 shijian_key.log"),
+                            "account": state["account"],
+                            "accounts": self.accounts(),
+                        }
+                    if direct:
+                        self._session_keys[fingerprint] = direct
+                        self._check()
+                        # 拿到密钥后先列会话让用户挑，而不是把 250 万条全读进来
+                        picked = self._offer_chats(path, direct)
+                        if picked is not None:
+                            return picked
 
             if port:
                 gw = Gateway(port, token)
