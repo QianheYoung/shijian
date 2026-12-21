@@ -15,16 +15,21 @@ https://github.com/TANGandXUE/wcdb-key-tool
 from __future__ import annotations
 
 import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import hmac as hmac_mod
 import json
 import os
 import re
 import struct
+import sys
 import tempfile
 from pathlib import Path
 from typing import Callable, Iterable, Optional
+
+if sys.platform == "win32":
+    import ctypes.wintypes as wt
+else:
+    wt = None
 
 import psutil
 
@@ -81,8 +86,15 @@ def data_roots() -> list[Path]:
                     if p.name.lower() != "xwechat_files":
                         out.append(p / "xwechat_files")
     home = Path.home()
-    out += [home / "Documents" / "xwechat_files",
-            home / "Documents" / "WeChat Files"]
+    if sys.platform == "darwin":
+        out += [
+            home / "Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files",
+            home / "Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support/com.tencent.xinWeChat",
+            home / "Documents/xwechat_files",
+        ]
+    else:
+        out += [home / "Documents" / "xwechat_files",
+                home / "Documents" / "WeChat Files"]
     return [p for p in dict.fromkeys(out) if p.is_dir()]
 
 

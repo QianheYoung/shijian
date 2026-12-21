@@ -244,6 +244,8 @@ class Desktop(RuntimeSettings):
 
     def bring_to_front(self):
         """把主窗口提到最前（取消时用，保证用户看到结果）。"""
+        if sys.platform != "win32":
+            return False
         try:
             import ctypes
             from ctypes import wintypes
@@ -320,6 +322,8 @@ class Desktop(RuntimeSettings):
         """
         if win.is_admin():
             return {"ok": True, "already": True, "restarted": False}
+        if sys.platform != "win32":
+            return {"ok": False, "error": "macOS 下无需通过 UAC 提权重启。"}
         if self._window is None:
             # 无界面进程（API / MCP）里重启自己没意义，别弹 UAC
             return {"ok": False,
@@ -1030,10 +1034,10 @@ class Desktop(RuntimeSettings):
                 else:
                     cmd = [sys.executable, str(ROOT / "desktop_main.py"),
                            "--fts", str(index_path)]
-                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                self._fts_proc = subprocess.Popen(
-                    cmd, creationflags=flags,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                popen_kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+                if sys.platform == "win32":
+                    popen_kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                self._fts_proc = subprocess.Popen(cmd, **popen_kw)
                 code = self._fts_proc.wait()
                 if self._cancel.is_set():
                     self._set_status("已停止（全文索引没建完，搜索会慢一些）")
@@ -1825,6 +1829,8 @@ def run():
         except Exception:                                     # noqa: BLE001
             pass
         def restrict_navigation():
+            if sys.platform != "win32":
+                return
             view = window.native.webview
             view.AllowExternalDrop = False
             def local_only(sender, event):
@@ -1834,8 +1840,12 @@ def run():
         window.events.before_show += restrict_navigation
         window.events.closing += lambda: api.cancel()
         try:
-            webview.start(gui="edgechromium", private_mode=True,
-                          storage_path=str(Path(tmp) / "webview"),
-                          icon=str(UI / "app.ico"))
+            if sys.platform == "win32":
+                webview.start(gui="edgechromium", private_mode=True,
+                              storage_path=str(Path(tmp) / "webview"),
+                              icon=str(UI / "app.ico"))
+            else:
+                webview.start(private_mode=True,
+                              storage_path=str(Path(tmp) / "webview"))
         finally:
             api._shutdown()

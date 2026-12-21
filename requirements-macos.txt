@@ -1,0 +1,5 @@
+pywebview==6.2.1
+sqlcipher3-wheels==0.5.7
+psutil==7.2.2
+pycryptodome==4.8.0
+zstandard==0.26.0

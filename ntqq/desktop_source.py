@@ -1,16 +1,22 @@
 """Adapters for stable NTQQ snapshots and existing message exports."""
 import base64
 import ctypes
-import ctypes.wintypes as wt
 import datetime as dt
 import json
-import msvcrt
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 from contextlib import ExitStack, closing
 from pathlib import Path
+
+if sys.platform == "win32":
+    import ctypes.wintypes as wt
+    import msvcrt
+else:
+    wt = None
+    msvcrt = None
 
 from .desktop_store import TYPES, KIND, label_time
 from .proto import iter_segments
@@ -105,6 +111,11 @@ def locked_read(path, *, stable=False):
 
     跨文件复制必须传 stable=True，同时持有主库和预写日志的只读锁。
     """
+    if sys.platform != "win32":
+        stream = open(path, "rb")
+        stream._ntqq_shared = False
+        return stream
+
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     create = kernel.CreateFileW
     create.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE]

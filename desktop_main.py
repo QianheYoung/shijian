@@ -148,8 +148,8 @@ def main():
                 import traceback
                 traceback.print_exc()
         else:
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(None, str(e), "拾笺 · 启动失败", 0x10)
+            from ntqq import desktop_windows as win
+            win.alert(str(e))
         return 1
 
 
