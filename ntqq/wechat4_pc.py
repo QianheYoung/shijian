@@ -122,15 +122,124 @@ def _pids() -> list[int]:
     out = []
     for p in psutil.process_iter(["pid", "name", "memory_info"]):
         try:
-            if (p.info["name"] or "").lower().startswith("weixin"):
-                out.append((p.info["pid"], p.info["memory_info"].rss))
+            name = (p.info["name"] or "").lower()
+            if sys.platform == "darwin":
+                if name != "wechat":
+                    continue
+            elif not name.startswith("weixin"):
+                continue
+            out.append((p.info["pid"], p.info["memory_info"].rss))
         except (psutil.Error, PermissionError):
             continue
     return [pid for pid, _ in sorted(out, key=lambda x: x[1], reverse=True)]
 
 
 # ── 内存读取 ─────────────────────────────────────────
+def _sip_enabled() -> bool:
+    import subprocess
+    try:
+        r = subprocess.run(["csrutil", "status"], capture_output=True, text=True, timeout=3)
+        return "enabled" in (r.stdout or "").lower()
+    except Exception:
+        return False
+
+
+class _MacMem:
+    """macOS 进程只读内存访问（基于 Mach VM API）。"""
+    VM_REGION_BASIC_INFO_64 = 9
+    VM_REGION_BASIC_INFO_COUNT_64 = 9
+    VM_PROT_READ = 1
+
+    def __init__(self, pid: int):
+        self.lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        self.lib.mach_task_self.restype = ctypes.c_uint32
+        self.lib.task_for_pid.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_uint32)]
+        self.lib.task_for_pid.restype = ctypes.c_int
+        self.lib.mach_vm_region.argtypes = [
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.POINTER(ctypes.c_uint64),
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        self.lib.mach_vm_region.restype = ctypes.c_int
+        self.lib.mach_vm_read_overwrite.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_uint64,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint64),
+        ]
+        self.lib.mach_vm_read_overwrite.restype = ctypes.c_int
+        self.lib.mach_port_deallocate.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        self.lib.mach_port_deallocate.restype = ctypes.c_int
+
+        self.self_task = self.lib.mach_task_self()
+        self.task = ctypes.c_uint32(0)
+        kr = self.lib.task_for_pid(self.self_task, int(pid), ctypes.byref(self.task))
+        if kr != 0 or not self.task.value:
+            if _sip_enabled():
+                raise PermissionError(
+                    "无法读取微信进程内存：macOS SIP 已开启。请短暂关闭 SIP 后用 sudo 运行获取一次密钥"
+                    "（获取后会自动缓存，之后可重新开启 SIP），或在环境变量 SHIJIAN_WECHAT_KEY 中提供密钥。"
+                )
+            if os.geteuid() != 0:
+                raise PermissionError("无法读取微信进程内存：请使用 sudo 运行以获取调试权限。")
+            raise PermissionError(f"task_for_pid 失败（kr={kr}），无法打开微信进程。")
+
+    def regions(self):
+        addr = ctypes.c_uint64(0)
+        size = ctypes.c_uint64(0)
+        info = (ctypes.c_uint32 * 16)()
+        obj_name = ctypes.c_uint32(0)
+        while True:
+            count = ctypes.c_uint32(self.VM_REGION_BASIC_INFO_COUNT_64)
+            kr = self.lib.mach_vm_region(
+                self.task, ctypes.byref(addr), ctypes.byref(size),
+                self.VM_REGION_BASIC_INFO_64, ctypes.byref(info),
+                ctypes.byref(count), ctypes.byref(obj_name),
+            )
+            if kr != 0 or size.value == 0:
+                break
+            prot = int(info[0])
+            base, sz = int(addr.value), int(size.value)
+            if prot & self.VM_PROT_READ:
+                yield base, sz
+            nxt = base + sz
+            if nxt <= base:
+                break
+            addr.value = nxt
+
+    def read(self, addr: int, size: int) -> bytes:
+        if size <= 0:
+            return b""
+        buf = ctypes.create_string_buffer(size)
+        out_size = ctypes.c_uint64(0)
+        kr = self.lib.mach_vm_read_overwrite(
+            self.task, ctypes.c_uint64(addr), ctypes.c_uint64(size),
+            buf, ctypes.byref(out_size),
+        )
+        if kr != 0 or out_size.value == 0:
+            return b""
+        return buf.raw[:out_size.value]
+
+    def close(self):
+        try:
+            if self.task.value:
+                self.lib.mach_port_deallocate(self.self_task, self.task)
+                self.task.value = 0
+        except Exception:                                     # noqa: BLE001
+            pass
+
+
 class _Mem:
+    def __new__(cls, pid: int):
+        if sys.platform == "darwin":
+            return _MacMem(pid)
+        return super().__new__(cls)
+
     def __init__(self, pid: int):
         self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self.h = self.k32.OpenProcess(0x0010 | 0x0400, False, pid)
@@ -214,6 +323,57 @@ def _verify(enc_key: bytes, page1: bytes) -> bool:
     return hmac_mod.compare_digest(h.digest(), page1[PAGE - 64: PAGE])
 
 
+def _key_cache_path() -> Path:
+    from .appdirs import app_dir
+    return app_dir() / "wechat4" / "keys.json"
+
+
+def _load_cached_keys(salt_pages: dict[str, bytes]) -> dict[str, str]:
+    """从本地缓存或环境变量 SHIJIAN_WECHAT_KEY 中验证可用密钥（无需读进程内存）。"""
+    candidates: list[str] = []
+    env_key = (os.environ.get("SHIJIAN_WECHAT_KEY") or "").strip().lower().removeprefix("0x")
+    if len(env_key) == 64:
+        candidates.append(env_key)
+    cache_file = _key_cache_path()
+    if cache_file.is_file():
+        try:
+            data = json.loads(cache_file.read_text("utf-8"))
+            if isinstance(data, dict):
+                for v in data.values():
+                    k = str(v).strip().lower().removeprefix("0x")
+                    if len(k) == 64:
+                        candidates.append(k)
+        except Exception:
+            pass
+    found: dict[str, str] = {}
+    for key_hex in dict.fromkeys(candidates):
+        try:
+            raw = bytes.fromhex(key_hex)
+        except ValueError:
+            continue
+        for sh, page1 in salt_pages.items():
+            if sh not in found and _verify(raw, page1):
+                found[sh] = key_hex
+    return found
+
+
+def _save_cached_keys(found: dict[str, str]) -> None:
+    if not found:
+        return
+    cache_file = _key_cache_path()
+    try:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        existing = {}
+        if cache_file.is_file():
+            existing = json.loads(cache_file.read_text("utf-8"))
+            if not isinstance(existing, dict):
+                existing = {}
+        existing.update(found)
+        cache_file.write_text(json.dumps(existing, indent=2), "utf-8")
+    except Exception:
+        pass
+
+
 def scan_keys(db_dir: str,
               progress: Optional[Callable[[str], None]] = None,
               stop: Optional[Callable[[], bool]] = None) -> dict:
@@ -232,13 +392,21 @@ def scan_keys(db_dir: str,
         salt_pages.setdefault(salt, page1)
     say(f"发现 {len(dbs)} 个库，{len(salt_pages)} 个 salt")
 
+    cached = _load_cached_keys(salt_pages)
+    if len(cached) >= len(salt_pages):
+        say(f"已从本地缓存命中全部 {len(cached)} 个密钥（无需扫描内存）")
+        return {rel: {"salt": salt, "key": cached[salt]} for rel, _p, salt, _page in dbs if salt in cached}
+
     pid = next(iter(_pids()), 0)
     if not pid:
+        if cached:
+            return {rel: {"salt": salt, "key": cached[salt]} for rel, _p, salt, _page in dbs if salt in cached}
         raise ValueError("微信没有运行，请先登录微信")
-    say(f"扫描 Weixin.exe PID={pid} 的 Config.Cipher…")
+    say(f"扫描微信进程 PID={pid} 的密钥…")
     mem = _Mem(pid)
     try:
         regions = list(mem.regions())
+        found: dict[str, str] = dict(cached)
         needle_addrs = set()
         for base, size in regions:
             off = 0
@@ -250,44 +418,51 @@ def scan_keys(db_dir: str,
                 while pos >= 0:
                     needle_addrs.add(base + off + pos)
                     pos = chunk.find(CONFIG_NEEDLE, pos + 1)
+                # 通用兜底：直接匹配内存中明文 x'<64hex><32hex>' 密钥字面量
+                for m in LITERAL_RE.finditer(chunk):
+                    run = m.group(1).decode("ascii").lower()
+                    if len(run) >= 64:
+                        key_hex = run[:64]
+                        salt_hex = run[64:96] if len(run) >= 96 else None
+                        if salt_hex and salt_hex in salt_pages and salt_hex not in found:
+                            if _verify(bytes.fromhex(key_hex), salt_pages[salt_hex]):
+                                found[salt_hex] = key_hex
                 off += len(chunk)
-        if not needle_addrs:
-            raise ValueError("内存里没有 Config.Cipher，微信版本可能不支持")
-        patterns = [struct.pack("<Q", a) + struct.pack("<Q", len(CONFIG_NEEDLE))
-                    for a in needle_addrs]
-        found: dict[str, str] = {}
-        seen = set()
-        for base, size in regions:
-            if len(found) >= len(salt_pages):
-                break
-            if stop and stop():
-                break
-            data = mem.read(base, size)
-            if not data:
-                continue
-            for pat in patterns:
-                pos = data.find(pat)
-                while pos >= 0:
-                    node = data[max(0, pos - 0x10): pos - 0x10 + 0x50]
-                    if len(node) >= 0x40 and _u64(node, 0x10) in needle_addrs \
-                            and _u64(node, 0x18) == len(CONFIG_NEEDLE):
-                        cfg = _u64(node, 0x28)
-                        obj = mem.read(cfg + 0x88, 0x28)
-                        if len(obj) >= 0x18:
-                            ptr, ln = _u64(obj, 8), _u64(obj, 0x10)
-                            if 0 < ln <= BLOB_MAX:
-                                blob = mem.read(ptr, ln)
-                                for key_hex, salt_hex in _plain_candidates(blob):
-                                    if salt_hex and salt_hex in salt_pages:
-                                        if _verify(bytes.fromhex(key_hex), salt_pages[salt_hex]):
-                                            found[salt_hex] = key_hex
-                                    elif not salt_hex:
-                                        for sh, page1 in salt_pages.items():
-                                            if sh not in found and _verify(bytes.fromhex(key_hex), page1):
-                                                found[sh] = key_hex
-                    pos = data.find(pat, pos + 1)
+        if len(found) < len(salt_pages) and needle_addrs:
+            patterns = [struct.pack("<Q", a) + struct.pack("<Q", len(CONFIG_NEEDLE))
+                        for a in needle_addrs]
+            for base, size in regions:
+                if len(found) >= len(salt_pages):
+                    break
+                if stop and stop():
+                    break
+                data = mem.read(base, size)
+                if not data:
+                    continue
+                for pat in patterns:
+                    pos = data.find(pat)
+                    while pos >= 0:
+                        node = data[max(0, pos - 0x10): pos - 0x10 + 0x50]
+                        if len(node) >= 0x40 and _u64(node, 0x10) in needle_addrs \
+                                and _u64(node, 0x18) == len(CONFIG_NEEDLE):
+                            cfg = _u64(node, 0x28)
+                            obj = mem.read(cfg + 0x88, 0x28)
+                            if len(obj) >= 0x18:
+                                ptr, ln = _u64(obj, 8), _u64(obj, 0x10)
+                                if 0 < ln <= BLOB_MAX:
+                                    blob = mem.read(ptr, ln)
+                                    for key_hex, salt_hex in _plain_candidates(blob):
+                                        if salt_hex and salt_hex in salt_pages:
+                                            if _verify(bytes.fromhex(key_hex), salt_pages[salt_hex]):
+                                                found[salt_hex] = key_hex
+                                        elif not salt_hex:
+                                            for sh, page1 in salt_pages.items():
+                                                if sh not in found and _verify(bytes.fromhex(key_hex), page1):
+                                                    found[sh] = key_hex
+                        pos = data.find(pat, pos + 1)
         if not found:
-            raise ValueError("扫描到 Config.Cipher，但没有密钥通过 HMAC 校验")
+            raise ValueError("未在微信进程内存中找到通过 HMAC 校验的密钥")
+        _save_cached_keys(found)
         out = {}
         for rel, _p, salt, _page in dbs:
             if salt in found:
