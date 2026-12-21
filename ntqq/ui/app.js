@@ -116,7 +116,8 @@ function darkMode(dark){
 darkMode(matchMedia('(prefers-color-scheme: dark)').matches);
 bind('theme',()=>darkMode(!document.documentElement.classList.contains('dark')));
 bind('about',async()=>{
-  modal('关于拾笺','<p>拾笺 '+(archiveEdition?'档案查看器 1.3':'1.0')+' · Windows x64</p><p class="muted">以 GPL-3.0 授权（GNU 通用公共许可证第 3 版）。</p><p class="muted">Python、SQLCipher、全文索引和界面资源已内置。消息索引存放于本次会话的临时目录，正常退出后清理。导出的文件由你保存。</p><p class="muted">群身份以记录中明确的发送时身份为准。接口返回的角色可在消息详情中查看。媒体记录展示文字与已有元数据。</p><details><summary>开源组件及许可证</summary><pre id="licenses"></pre></details>');
+  const platLabel=(window._shijianPlat&&window._shijianPlat.label)||'桌面版';
+  modal('关于拾笺','<p>拾笺 '+(archiveEdition?'档案查看器 1.3':'1.0')+' · '+esc(platLabel)+'</p><p class="muted">以 GPL-3.0 授权（GNU 通用公共许可证第 3 版）。</p><p class="muted">Python、SQLCipher、全文索引和界面资源已内置。消息索引存放于本次会话的临时目录，正常退出后清理。导出的文件由你保存。</p><p class="muted">群身份以记录中明确的发送时身份为准。接口返回的角色可在消息详情中查看。媒体记录展示文字与已有元数据。</p><details><summary>开源组件及许可证</summary><pre id="licenses"></pre></details>');
   $('licenses').textContent=await api().licenses();
 });
 function loginText(s){
@@ -424,7 +425,8 @@ async function openChooserChat(c){
 }
 function connectForm(reason='',source=null){
   const backup=source?'<details><summary>离线备份已有密钥</summary><label class="formfield">仅用于此备份<input id="backupKey" type="password" autocomplete="off"></label><button class="soft" id="useBackup">用已有密钥打开</button></details>':'';
-  modal('连接已登录的本机服务',(reason?'<p>'+esc(reason)+'</p>':'')+'<p class="muted">本程序直连 QQ 进程取密钥，通常不需要这一步。只有在直连失败、且本机另开了兼容的 OneBot 接口时，才用这里的端口连过去。</p><label class="formfield">127.0.0.1 端口<input id="port" type="number" value="3000" min="1" max="65535"></label><label class="formfield">服务访问令牌（按服务配置）<input type="password" autocomplete="off" id="token"></label><label class="muted"><input type="checkbox" id="remember"> 在 Windows 凭据管理器中记住此服务连接</label><div class="modalbuttons"><button class="textbtn" id="forgetConn">清除已保存连接</button><button id="connect" class="primary">连接并读取</button></div>'+backup);
+  const credHint=(window._shijianPlat&&window._shijianPlat.is_macos)?'在本地安全配置中记住此服务连接':'在 Windows 凭据管理器中记住此服务连接';
+  modal('连接已登录的本机服务',(reason?'<p>'+esc(reason)+'</p>':'')+'<p class="muted">通常直接从本地缓存或 QQ 进程读取密钥，不需要这一步。只有在本机另开了兼容的 OneBot 接口时，才用这里的端口连过去。</p><label class="formfield">127.0.0.1 端口<input id="port" type="number" value="3000" min="1" max="65535"></label><label class="formfield">服务访问令牌（按服务配置）<input type="password" autocomplete="off" id="token"></label><label class="muted"><input type="checkbox" id="remember"> '+credHint+'</label><div class="modalbuttons"><button class="textbtn" id="forgetConn">清除已保存连接</button><button id="connect" class="primary">连接并读取</button></div>'+backup);
   bind('forgetConn',async()=>{await api().forget_connection();toast('已清除拾笺保存的连接');});
   bind('connect',async()=>{
     const port=$('port').value,token=$('token').value,remember=$('remember').checked;$('token').value='';

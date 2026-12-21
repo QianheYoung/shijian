@@ -230,7 +230,13 @@ class RuntimeManager:
     def open_folder(self, key):
         if key not in PACKAGES or not self._ready(key):
             raise ValueError("此环境尚未安装。")
-        os.startfile(self._folder(key))
+        folder = self._folder(key)
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(folder)])
+        elif sys.platform == "win32":
+            os.startfile(folder)
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])
 
 
 class RuntimeSettings:

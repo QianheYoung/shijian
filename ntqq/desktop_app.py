@@ -309,6 +309,30 @@ class Desktop(RuntimeSettings):
                                     if self._cancel.is_set() else None)
         return r
 
+    # ── 平台信息（供前端动态适配 macOS / Windows 文案与 MCP 配置）──
+    def platform_info(self):
+        import platform as _plat
+        from .appdirs import app_dir
+        is_mac = sys.platform == "darwin"
+        arch = _plat.machine() or "x64"
+        label = f"macOS ({arch})" if is_mac else "Windows x64"
+        root = Path(getattr(sys, "_MEIPASS", ROOT))
+        if getattr(sys, "frozen", False):
+            cmd, args = str(Path(sys.executable)), ["--mcp"]
+        elif sys.platform == "win32":
+            cmd, args = str(root / "dist" / "Shijian-Plus.exe"), ["--mcp"]
+        else:
+            cmd, args = str(Path(sys.executable)), [str(root / "desktop_main.py"), "--mcp"]
+        return {
+            "platform": sys.platform,
+            "is_macos": is_mac,
+            "arch": arch,
+            "label": label,
+            "app_dir": str(app_dir()),
+            "mcp_command": cmd,
+            "mcp_args": args,
+        }
+
     # ── 权限 ────────────────────────────────────────
     def elevated(self):
         return bool(win.is_admin())
@@ -598,11 +622,14 @@ class Desktop(RuntimeSettings):
             f"       POST /settings / POST /action → 改任何设置、做任何操作",
         ]
         if plus:
+            wx_tip = ("微信 4.x（需要微信已登录或已缓存密钥）："
+                      if sys.platform == "darwin"
+                      else "微信 4.x（需要微信已登录，并以管理员身份运行）：")
             lines += [
                 "",
-                "微信 4.x（需要微信已登录，并以管理员身份运行）：",
+                wx_tip,
                 f"  GET  /wx/accounts → 账号 / db_storage",
-                f"  POST /wx/open {{db_dir?}} → 扫描 Config.Cipher、解密、建索引",
+                f"  POST /wx/open {{db_dir?}} → 解密、建索引",
                 f"  GET  /wx/chats → 微信会话",
                 f"  GET  /wx/messages?conv=&q=&cursor= → 消息 / 搜索",
                 f"  POST /wx/export {{conv, fmt, out}} → 导出 jsonl/csv/txt/html",
@@ -947,6 +974,9 @@ class Desktop(RuntimeSettings):
         return self.detect()
 
     def launch_qq(self):
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-a", "QQ"])
+            return True
         exe = win.qq_path()
         if not exe:
             sel = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("QQ 客户端 (*.exe)",))

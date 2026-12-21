@@ -139,7 +139,7 @@ def locked_read(path, *, stable=False):
             continue                              # 共享冲突 → 试宽松模式
         if err in (32, 33):
             raise SourceBusy(
-                "QQ 正独占此库，无法读取。请从系统托盘完全退出 QQ 后重试，"
+                "QQ 正独占此库，无法读取。请完全退出 QQ 后重试，"
                 "或选择已离线的数据库备份。")
         raise ctypes.WinError(err)
 
