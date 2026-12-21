@@ -358,8 +358,15 @@ def _load_cached_keys(salt_pages: dict[str, bytes]) -> dict[str, str]:
         except ValueError:
             continue
         for sh, page1 in salt_pages.items():
-            if sh not in found and _verify(raw, page1):
+            if sh in found:
+                continue
+            if _verify(raw, page1):
                 found[sh] = key_hex
+            else:
+                # 兼容 macOS 微信 4.x 账号主密钥：通过 PBKDF2-HMAC-SHA512 (256000 轮) 派生单库 enc_key
+                derived = hashlib.pbkdf2_hmac("sha512", raw, page1[:SALT_SZ], 256000, dklen=KEY_SZ)
+                if _verify(derived, page1):
+                    found[sh] = derived.hex()
     return found
 
 
