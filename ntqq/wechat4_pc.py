@@ -742,11 +742,14 @@ def iter_messages_from_conn(con, contacts: dict,
             kind = "group" if owner.endswith("@chatroom") else "private"
             info = contacts.get(owner) or {}
             title = (info.get("remark") or info.get("nick") or owner)
+            sinfo = contacts.get(sender) or {}
             if kind == "group":
-                sinfo = contacts.get(sender) or {}
                 nick = sinfo.get("remark") or sinfo.get("nick") or ""
             else:
-                nick = title if sender and sender != owner else ""
+                if sender == owner:
+                    nick = title
+                else:
+                    nick = sinfo.get("remark") or sinfo.get("nick") or "我"
             yield {
                 "conv": f"wechat:{owner}",
                 "kind": kind, "peer": owner, "title": title,
