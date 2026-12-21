@@ -46,6 +46,7 @@ a = Analysis(
         "ntqq.wechat4_core",
         "ntqq.wechat4_pc",
         "ntqq.ai_tools",
+        "ntqq.updater",
         "ntqq.keyscan",
         "ntqq.localprofile",
         "Crypto",
