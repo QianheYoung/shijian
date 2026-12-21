@@ -92,8 +92,8 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "拾笺",
         "CFBundleDisplayName": "拾笺 · Shijian",
-        "CFBundleShortVersionString": "1.0.3",
-        "CFBundleVersion": "1.0.3",
+        "CFBundleShortVersionString": "1.0.4",
+        "CFBundleVersion": "1.0.4",
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "12.0",
     },
