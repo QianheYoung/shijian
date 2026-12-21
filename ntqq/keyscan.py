@@ -400,6 +400,15 @@ def grab(db_path: str, work_db: Optional[str] = None,
         return cached
 
     pats = salt_patterns(salt)
+    # 同时把偏移 1024 处的 16 字节 SQLCipher 真实 salt 加入搜索模式
+    try:
+        with open(db_path, "rb") as _f:
+            _f.seek(1024)
+            _csalt = _f.read(16)
+            if len(_csalt) == 16 and _csalt not in pats:
+                pats.insert(0, _csalt)
+    except OSError:
+        pass
     log(f"[2/4] salt 形态 {len(pats)} 种，扫 QQ 进程…")
 
     pids = qq_pids()

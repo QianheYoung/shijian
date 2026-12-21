@@ -145,9 +145,8 @@ def _sip_enabled() -> bool:
 
 
 class _MacMem:
-    """macOS 进程只读内存访问（基于 Mach VM API）。"""
-    VM_REGION_BASIC_INFO_64 = 9
-    VM_REGION_BASIC_INFO_COUNT_64 = 9
+    """macOS 进程只读内存访问（基于 Mach VM API，递归遍历 submap）。"""
+    VM_REGION_SUBMAP_SHORT_INFO_COUNT_64 = 12
     VM_PROT_READ = 1
 
     def __init__(self, pid: int):
@@ -155,16 +154,15 @@ class _MacMem:
         self.lib.mach_task_self.restype = ctypes.c_uint32
         self.lib.task_for_pid.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_uint32)]
         self.lib.task_for_pid.restype = ctypes.c_int
-        self.lib.mach_vm_region.argtypes = [
+        self.lib.mach_vm_region_recurse.argtypes = [
             ctypes.c_uint32,
             ctypes.POINTER(ctypes.c_uint64),
             ctypes.POINTER(ctypes.c_uint64),
-            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint32),
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_uint32),
-            ctypes.POINTER(ctypes.c_uint32),
         ]
-        self.lib.mach_vm_region.restype = ctypes.c_int
+        self.lib.mach_vm_region_recurse.restype = ctypes.c_int
         self.lib.mach_vm_read_overwrite.argtypes = [
             ctypes.c_uint32,
             ctypes.c_uint64,
@@ -192,18 +190,23 @@ class _MacMem:
     def regions(self):
         addr = ctypes.c_uint64(0)
         size = ctypes.c_uint64(0)
+        depth = ctypes.c_uint32(0)
         info = (ctypes.c_uint32 * 16)()
-        obj_name = ctypes.c_uint32(0)
         while True:
-            count = ctypes.c_uint32(self.VM_REGION_BASIC_INFO_COUNT_64)
-            kr = self.lib.mach_vm_region(
+            count = ctypes.c_uint32(self.VM_REGION_SUBMAP_SHORT_INFO_COUNT_64)
+            kr = self.lib.mach_vm_region_recurse(
                 self.task, ctypes.byref(addr), ctypes.byref(size),
-                self.VM_REGION_BASIC_INFO_64, ctypes.byref(info),
-                ctypes.byref(count), ctypes.byref(obj_name),
+                ctypes.byref(depth), ctypes.byref(info), ctypes.byref(count),
             )
             if kr != 0 or size.value == 0:
                 break
+            # vm_region_submap_short_info_64:
+            # info[0] = protection (int32), info[1] = max_protection, ..., info[9] = is_submap (boolean_t)
             prot = int(info[0])
+            is_submap = int(info[9])
+            if is_submap:
+                depth.value += 1
+                continue
             base, sz = int(addr.value), int(size.value)
             if prot & self.VM_PROT_READ:
                 yield base, sz
