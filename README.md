@@ -16,6 +16,7 @@ QQ 和微信共用一个程序。下载后双击运行，启动需管理员权�
 - **微信 4.x**（已验证 4.2.1）：从「微信会话」选择本机账号，浏览群聊和私聊，搜索消息正文并导出会话。
 - **导出与回看**：支持 TXT、CSV、JSONL 和 HTML。QQ 还支持 SJDB 档案，可重新打开并检索。
 - **接入 AI**：通过 MCP 或本机 HTTP API 查询 QQ 和微信会话、检索消息和导出记录。
+- **实验性 AI 工具**：`shijian_wechat_search`、`shijian_find_chat`、`shijian_context`、`shijian_recent`、`shijian_stats` 默认关闭；设置环境变量 `SHIJIAN_FEATURE_EXPERIMENTAL_AI=1` 后重启拾笺即可开启。
 
 ## 文档与许可
 
