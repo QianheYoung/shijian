@@ -32,3 +32,8 @@ Thumbs.db
 # 发布用：仓库里保留成品 exe
 !dist/
 !dist/*.exe
+
+# macOS build artifacts
+dist-macos/
+build-macos/
+.venv/
