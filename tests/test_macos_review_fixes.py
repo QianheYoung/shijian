@@ -110,7 +110,9 @@ class TestReviewFixes(unittest.TestCase):
 
     def test_mcp_synthetic_qq_index_and_wx_sync_forwarding(self):
         """验证 MCP 通过 ApiService 正式方法查到合成 QQ 索引，且 4 项微信刷新均到达服务并报告失败。"""
+        from ntqq import appsettings
         with mock.patch.dict(os.environ, {"SHIJIAN_FEATURE_EXPERIMENTAL_AI": "1"}), \
+             mock.patch.object(appsettings, "get", return_value={"allow_auto_wechat": True, "allow_auto_qq": True}), \
              tempfile.TemporaryDirectory() as td:
             qq_idx = Path(td) / "qq_index.sqlite"
             wx_idx = Path(td) / "wx_index.sqlite"

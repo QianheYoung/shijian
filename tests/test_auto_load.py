@@ -14,11 +14,12 @@ from ntqq.wechat4_core import WeChat4Core
 
 
 def _seed_index(index_path: Path, conv: str = "private:wxid_peer", title: str = "小明") -> None:
+    kind, peer = conv.split(":", 1)
     rows = [
         {
             "conv": conv,
-            "kind": "private",
-            "peer": conv.split(":", 1)[1],
+            "kind": kind,
+            "peer": peer,
             "title": title,
             "time": 1700000000,
             "sender_uin": "wxid_peer",
@@ -123,6 +124,42 @@ class AutoLoadTests(unittest.TestCase):
             srv._ensure_qq_ready()
         self.assertEqual(fake.wx_resumed, 1)
         self.assertEqual(fake.qq_resumed, 1)
+
+    def test_mcp_readonly_queries_do_not_instantiate_desktop_or_tempdir(self):
+        """在无写权限/无临时目录的沙箱环境下，纯索引查询绝不触发 Desktop 初始化或 mkdtemp。"""
+        import os
+        from ntqq import ai_tools
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wx_idx = root / "wx.sqlite"
+            qq_idx = root / "qq.sqlite"
+            _seed_index(wx_idx, conv="private:wxid_peer", title="小明")
+            _seed_index(qq_idx, conv="group:123456", title="测试群")
+
+            srv = McpServer()
+            with mock.patch.dict(os.environ, {"SHIJIAN_FEATURE_EXPERIMENTAL_AI": "1"}), \
+                 mock.patch.object(appsettings, "get", return_value={
+                     "allow_auto_wechat": False,
+                     "allow_auto_qq": False,
+                 }), \
+                 mock.patch.object(ai_tools, "default_wx_index", return_value=wx_idx), \
+                 mock.patch.object(ai_tools, "default_qq_index", return_value=qq_idx), \
+                 mock.patch.object(tempfile, "mkdtemp", side_effect=FileNotFoundError("No usable temporary directory found")):
+                wx_chats_out = srv.call("shijian_wechat_chats", {})
+                wx_msgs_out = srv.call("shijian_wechat_messages", {"conv": "private:wxid_peer"})
+                wx_search_out = srv.call("shijian_wechat_search", {"q": "自动恢复"})
+                qq_chats_out = srv.call("shijian_chats", {})
+                qq_search_out = srv.call("shijian_search", {"q": "自动恢复"})
+                found_out = srv.call("shijian_find_chat", {"q": "测试群"})
+
+            self.assertIn("小明", wx_chats_out)
+            self.assertIn("自动恢复测试", wx_msgs_out)
+            self.assertIn("自动恢复测试", wx_search_out)
+            self.assertIn("测试群", qq_chats_out)
+            self.assertIn("自动恢复测试", qq_search_out)
+            self.assertIn("group:123456", found_out)
+            self.assertIsNone(srv.svc._desktop)
 
 
 if __name__ == "__main__":

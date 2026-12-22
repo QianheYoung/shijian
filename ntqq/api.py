@@ -195,31 +195,58 @@ class ApiService:
         return r
 
     def qq_index_path(self):
-        d = self._d()
-        idx = getattr(d, "_index", None)
-        if idx:
-            p = Path(idx)
-            if p.is_file():
-                return p
-        return None
+        """纯只读定位 QQ 索引：绝不为了查路径而惰性实例化 Desktop 或创建临时目录。"""
+        d = self._desktop
+        if d is not None:
+            idx = getattr(d, "_index", None)
+            if idx:
+                p = Path(idx)
+                if p.is_file():
+                    return p
+        from . import ai_tools
+        return ai_tools.default_qq_index()
 
     def wx_index_path(self):
-        d = self._d()
-        wx = getattr(d, "_wx", None)
-        if wx is not None:
-            idx = getattr(wx, "_index", None)
-            if idx and Path(idx).is_file():
-                return Path(idx)
+        """纯只读定位微信索引：绝不为了查路径而惰性实例化 Desktop 或创建临时目录。"""
+        d = self._desktop
+        if d is not None:
+            wx = getattr(d, "_wx4_core", None) or getattr(d, "_wx", None)
+            if wx is not None:
+                idx = getattr(wx, "_index", None)
+                if idx and Path(idx).is_file():
+                    return Path(idx)
         from . import ai_tools
         return ai_tools.default_wx_index()
 
     def wx_chats(self) -> dict:
+        if self._desktop is None:
+            idx = self.wx_index_path()
+            if not idx:
+                return {"chats": []}
+            from . import ai_tools
+            con = ai_tools.open_readonly(idx)
+            try:
+                rows = con.execute(
+                    "SELECT m.conv,c.title,c.kind,COUNT(*),MAX(m.ts) "
+                    "FROM msg m JOIN chat c ON c.conv=m.conv "
+                    "GROUP BY m.conv ORDER BY MAX(m.ts) DESC"
+                ).fetchall()
+            finally:
+                con.close()
+            return {"chats": [{"conv": r[0], "title": r[1], "kind": r[2],
+                               "count": r[3], "time": r[4]} for r in rows]}
         return {"chats": self._d().wx_chats()}
 
     def wx_messages(self, conv: str, q: str = "", cursor=None) -> dict:
         if not conv:
             raise ValueError(
                 "需要 conv，例如 private:wxid_xxx 或 group:123@chatroom")
+        if self._desktop is None:
+            idx = self.wx_index_path()
+            if not idx:
+                raise ValueError("尚未建立微信索引，请先调用 shijian_wechat_open。")
+            from . import desktop_store as store
+            return store.page(str(idx), {"conv": str(conv), "q": str(q or "")}, cursor)
         return self._d().wx_messages(str(conv), str(q or ""), cursor)
 
     def wx_export(self, conv: str, fmt: str = "jsonl",
@@ -352,6 +379,18 @@ class ApiService:
 
     # ── 查询 ────────────────────────────────────────
     def chats(self) -> dict:
+        if self._desktop is None and not self._opened:
+            idx = self.qq_index_path()
+            if idx and idx.is_file():
+                from . import desktop_store as store
+                info = store.describe_index(idx)
+                return {
+                    "source": str(idx),
+                    "messages": info.get("messages", 0),
+                    "types": info.get("types", []),
+                    "chats": [{k: v for k, v in c.items() if k != "avatar_data"}
+                              for c in info.get("chats", [])],
+                }
         self._need_open()
         d = self._d()
         if d._index.is_file():
@@ -367,10 +406,17 @@ class ApiService:
                           for c in self._opened.get("chats", [])]}
 
     def messages(self, **q) -> dict:
-        self._need_open()
-        d = self._d()
-        if not d._index.is_file():
-            raise ValueError("尚未建立索引。")
+        ro_idx = None
+        if self._desktop is None and not self._opened:
+            idx = self.qq_index_path()
+            if idx and idx.is_file():
+                ro_idx = idx
+        if ro_idx is None:
+            self._need_open()
+            d = self._d()
+            if not d._index.is_file():
+                raise ValueError("尚未建立索引。")
+            ro_idx = d._index
         from . import desktop_store as store
 
         # images: none=完全不要图 / meta=只要 md5·宽高·路径（默认）/ inline=带 data URI
@@ -396,9 +442,13 @@ class ApiService:
             except ValueError:
                 cursor = None
 
-        with d._reader:
-            page = store.page(d._index, filters, cursor, limit=applied)
-            d._attach_pictures(page["items"], mode)
+        if self._desktop is not None:
+            d = self._desktop
+            with d._reader:
+                page = store.page(ro_idx, filters, cursor, limit=applied)
+                d._attach_pictures(page["items"], mode)
+        else:
+            page = store.page(ro_idx, filters, cursor, limit=applied)
 
         nxt = page.get("next")
         next_url = None

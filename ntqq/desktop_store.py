@@ -37,7 +37,11 @@ def label_time(ts):
 
 
 def readonly(path):
-    db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    uri = Path(path).resolve().as_uri()
+    try:
+        db = sqlite3.connect(uri + "?mode=ro", uri=True)
+    except sqlite3.OperationalError:
+        db = sqlite3.connect(uri + "?mode=ro&immutable=1", uri=True)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA trusted_schema=OFF")
     db.create_function("fold",1,norm,deterministic=True)

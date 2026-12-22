@@ -64,6 +64,20 @@ def default_wx_index() -> Optional[Path]:
     return p if p.is_file() else None
 
 
+def default_qq_index() -> Optional[Path]:
+    p = app_dir() / "qq" / "messages.sqlite"
+    return p if p.is_file() else None
+
+
+def open_readonly(index_path: Path) -> sqlite3.Connection:
+    """以纯只读模式打开 SQLite 索引，绝不写入临时文件或 WAL/SHM。"""
+    uri_base = Path(index_path).resolve().as_uri()
+    try:
+        return sqlite3.connect(uri_base + "?mode=ro", uri=True)
+    except sqlite3.OperationalError:
+        return sqlite3.connect(uri_base + "?mode=ro&immutable=1", uri=True)
+
+
 def _primary_qq_store_and_key() -> tuple[Optional[str], Optional[str]]:
     stores = sorted(win.find_stores(win.roots()), key=lambda x: x.get("size", 0), reverse=True)
     if not stores:
@@ -128,7 +142,7 @@ def resolve_conv(index_path: Path, conv_or_name: str) -> str:
         return ""
     if val.startswith(("group:", "private:")):
         return val
-    con = sqlite3.connect(str(index_path))
+    con = open_readonly(index_path)
     try:
         # 1) 精确匹配 title 或 peer
         row = con.execute(
@@ -177,7 +191,7 @@ def search_index(index_path: Path, q: str = "", conv: str = "", sender: str = ""
         params.extend([like_s, like_s, like_s])
 
     q = (q or "").strip()
-    con = sqlite3.connect(str(index_path))
+    con = open_readonly(index_path)
     try:
         use_fts = False
         if q:
@@ -226,7 +240,7 @@ def find_chat(q: str, wx_index: Optional[Path] = None,
 
     # 1) 微信索引中的会话
     if wx_index and wx_index.is_file():
-        con = sqlite3.connect(str(wx_index))
+        con = open_readonly(wx_index)
         try:
             if ql:
                 like = f"%{ql}%"
@@ -253,7 +267,7 @@ def find_chat(q: str, wx_index: Optional[Path] = None,
     # 2) QQ 已打开索引中的会话
     seen_qq: set[str] = set()
     if qq_index and qq_index.is_file():
-        con = sqlite3.connect(str(qq_index))
+        con = open_readonly(qq_index)
         try:
             if ql:
                 like = f"%{ql}%"
@@ -321,7 +335,7 @@ def get_context(index_path: Path, conv: str, ts, before: int = 10, after: int = 
     anchor_ts = _parse_ts(ts)
     before = max(0, min(int(before or 10), 50))
     after = max(0, min(int(after or 10), 50))
-    con = sqlite3.connect(str(index_path))
+    con = open_readonly(index_path)
     try:
         title_row = con.execute("SELECT title FROM chat WHERE conv = ?", (conv,)).fetchone()
         title = title_row[0] if title_row else conv
@@ -362,7 +376,7 @@ def get_recent(wx_index: Optional[Path] = None, qq_index: Optional[Path] = None,
         targets.append(("qq", qq_index))
 
     for plat, idx in targets:
-        con = sqlite3.connect(str(idx))
+        con = open_readonly(idx)
         try:
             params: list = [cutoff]
             where = "WHERE m.ts >= ?"
@@ -407,7 +421,7 @@ def get_stats(index_path: Path, conv: str = "", start: str = "", end: str = "") 
         params.append(hi)
     clause = ("WHERE " + " AND ".join(where)) if where else ""
 
-    con = sqlite3.connect(str(index_path))
+    con = open_readonly(index_path)
     try:
         total, min_ts, max_ts, active_days = con.execute(
             f"SELECT COUNT(*), MIN(ts), MAX(ts), "
